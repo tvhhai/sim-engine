@@ -70,6 +70,9 @@ Số đo lần đầu: ghi 200 ván mất 21 phút (bỏ 7 ván hỏng), 34 823 
 - [`tvhhai/so101_box4_mj`](https://huggingface.co/datasets/tvhhai/so101_box4_mj): 500 demo thầy min-jerk (93 950 khung, seed 3000-4999).
 - [`tvhhai/so101_box4_mj_50`](https://huggingface.co/datasets/tvhhai/so101_box4_mj_50): 50 ván đầu (mốc "50 demo" của kế hoạch 12 tuần).
 
+- [`tvhhai/so101_bbv2_rearwrist`](https://huggingface.co/datasets/tvhhai/so101_bbv2_rearwrist): bộ v2, 1 000 ván (500 hộp + 500 bóng), 142 385 khung, camera rear + cổ tay, thầy `ScriptedPolicyFinal` (2026-11-30, riêng tư).
+- [`tvhhai/so101_bbv2_rearwrist_50`](https://huggingface.co/datasets/tvhhai/so101_bbv2_rearwrist_50): bản con 100 ván (50 hộp + 50 bóng), 13 994 khung.
+
 Train thẳng từ Hub: `--dataset.repo_id=tvhhai/so101_box4_mj` (bỏ `--dataset.root`). Đổi sang public ở trang Settings của repo. Đẩy
 dataset khác: `learning/push_dataset.py` hoặc notebook Colab mục 9.
 
