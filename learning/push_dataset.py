@@ -54,10 +54,11 @@ def main():
             import numpy as np
             for st in stats_list:
                 for feat, fs in st.items():
-                    if "image" in feat:
-                        for k, v in fs.items():
-                            if k != "count" and isinstance(v, np.ndarray) and v.shape == (3,):
-                                fs[k] = v.reshape(3, 1, 1)
+                    for k, v in fs.items():
+                        if isinstance(v, np.ndarray) and v.dtype == object:        # mảng object -> số thực (np.sqrt không chạy trên object)
+                            v = fs[k] = v.astype(np.int64 if k == "count" else np.float64)
+                        if "image" in feat and k != "count" and isinstance(v, np.ndarray) and v.shape == (3,):
+                            fs[k] = v.reshape(3, 1, 1)
             return _agg(stats_list)
         compute_stats.aggregate_stats = dataset_tools.aggregate_stats = _fixed
         keep = set()
