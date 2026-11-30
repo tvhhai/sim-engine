@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--root", required=True, help="thư mục dataset ở máy")
     parser.add_argument("--repo-id", required=True, help="tên trên Hub: <tài khoản>/<tên>, vd tvhhai/so101_box4_mj")
     parser.add_argument("--first", type=int, default=None, help="chỉ đẩy N ván đầu")
+    parser.add_argument("--keep", default=None, help="chỉ giữ các ván này, vd 0-49,500-549 (50 hộp + 50 bóng của bộ gộp v2); ghi đè --first")
     parser.add_argument("--private", action="store_true", help="repo riêng tư")
     parser.add_argument("--description", default=None, help="mô tả thay cho DESCRIPTION mặc định ({n} = số ván, {frames} = số khung)")
     parser.add_argument("--dry-run", action="store_true", help="chỉ in thông tin, không đẩy")
@@ -43,7 +44,16 @@ def main():
 
     # repo_id ở đây là tên trên Hub; dữ liệu vẫn đọc từ root ở máy.
     ds = LeRobotDataset(args.repo_id, root=args.root, video_backend="pyav")
-    if args.first and args.first < ds.num_episodes:
+    if args.keep:
+        from lerobot.datasets.dataset_tools import delete_episodes
+        keep = set()
+        for part in args.keep.split(","):
+            a, _, b = part.partition("-")
+            keep.update(range(int(a), int(b or a) + 1))
+        out = Path(f"{args.root}_keep")
+        ds = delete_episodes(ds, [i for i in range(ds.num_episodes) if i not in keep], output_dir=out, repo_id=args.repo_id)
+        print(f"Bản con {len(keep)} ván ({args.keep}): {out}")
+    elif args.first and args.first < ds.num_episodes:
         from lerobot.datasets.dataset_tools import delete_episodes
         out = Path(f"{args.root}_first{args.first}")
         drop = list(range(args.first, ds.num_episodes))           # bỏ các ván từ N trở đi
@@ -67,7 +77,7 @@ if __name__ == "__main__":
 # Mô tả cho bộ v2 (hộp + bóng, camera rear + cổ tay, thầy ScriptedPolicyFinal), truyền qua --description (xem notebook Colab mục 17).
 DESCRIPTION_V2 = """Mô phỏng MuJoCo cánh tay **SO-101** gắp vật 4 cm (hộp đỏ hoặc bóng) bỏ vào bát (repo: github.com/tvhhai/sim-engine, nhánh my-work).
 
-- **{n} ván, {frames} khung, 30 khung/giây.** Chỉ giữ ván thành công; 500 ván hộp (đầu) rồi 500 ván bóng.
+- **{n} ván, {frames} khung, 30 khung/giây.** Chỉ giữ ván thành công; bộ đầy đủ: 500 ván hộp rồi 500 ván bóng (bản _50: 50 hộp + 50 bóng).
 - **Thầy giáo:** `scripted_minjerk:ScriptedPolicyFinal` (IK + minimum-jerk, thử trước trên bản sao MuJoCo; 774/774 hộp và bóng trên bộ chấm).
 - **Đầu vào:** `observation.images.rear` (camera sát sau đế tay, giống bộ thật), `observation.images.wrist`, `observation.state`.
 - **Action:** 5 góc khớp đích + lệnh kẹp. **Seed:** 3000-3499 (bước 10), bộ chấm dùng 0-2499 nên không trùng.
