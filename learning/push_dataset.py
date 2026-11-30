@@ -45,7 +45,21 @@ def main():
     # repo_id ở đây là tên trên Hub; dữ liệu vẫn đọc từ root ở máy.
     ds = LeRobotDataset(args.repo_id, root=args.root, video_backend="pyav")
     if args.keep:
+        from lerobot.datasets import compute_stats, dataset_tools
         from lerobot.datasets.dataset_tools import delete_episodes
+        # Bộ gộp (merge_datasets) lưu thống kê ảnh từng ván dạng (3,) thay vì (3,1,1): lerobot 0.7.0 từ chối khi tính lại. Đưa về (3,1,1).
+        _agg = compute_stats.aggregate_stats
+
+        def _fixed(stats_list):
+            import numpy as np
+            for st in stats_list:
+                for feat, fs in st.items():
+                    if "image" in feat:
+                        for k, v in fs.items():
+                            if k != "count" and isinstance(v, np.ndarray) and v.shape == (3,):
+                                fs[k] = v.reshape(3, 1, 1)
+            return _agg(stats_list)
+        compute_stats.aggregate_stats = dataset_tools.aggregate_stats = _fixed
         keep = set()
         for part in args.keep.split(","):
             a, _, b = part.partition("-")
