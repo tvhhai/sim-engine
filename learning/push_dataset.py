@@ -35,6 +35,7 @@ def main():
     parser.add_argument("--repo-id", required=True, help="tên trên Hub: <tài khoản>/<tên>, vd tvhhai/so101_box4_mj")
     parser.add_argument("--first", type=int, default=None, help="chỉ đẩy N ván đầu")
     parser.add_argument("--private", action="store_true", help="repo riêng tư")
+    parser.add_argument("--description", default=None, help="mô tả thay cho DESCRIPTION mặc định ({n} = số ván, {frames} = số khung)")
     parser.add_argument("--dry-run", action="store_true", help="chỉ in thông tin, không đẩy")
     args = parser.parse_args()
 
@@ -54,10 +55,21 @@ def main():
         return
     ds.push_to_hub(tags=["LeRobot", "so101", "mujoco", "simulation", "pick-and-place"], license="apache-2.0",
                    private=args.private,
-                   dataset_description=DESCRIPTION.format(n=ds.num_episodes, frames=ds.num_frames))
+                   dataset_description=(args.description or DESCRIPTION).format(n=ds.num_episodes, frames=ds.num_frames))
     print(f"Đã đẩy: https://huggingface.co/datasets/{args.repo_id}")
     print(f"Xem từng ván: https://huggingface.co/spaces/lerobot/visualize_dataset?path={args.repo_id}")
 
 
 if __name__ == "__main__":
     main()
+
+
+# Mô tả cho bộ v2 (hộp + bóng, camera rear + cổ tay, thầy ScriptedPolicyFinal), truyền qua --description (xem notebook Colab mục 17).
+DESCRIPTION_V2 = """Mô phỏng MuJoCo cánh tay **SO-101** gắp vật 4 cm (hộp đỏ hoặc bóng) bỏ vào bát (repo: github.com/tvhhai/sim-engine, nhánh my-work).
+
+- **{n} ván, {frames} khung, 30 khung/giây.** Chỉ giữ ván thành công; 500 ván hộp (đầu) rồi 500 ván bóng.
+- **Thầy giáo:** `scripted_minjerk:ScriptedPolicyFinal` (IK + minimum-jerk, thử trước trên bản sao MuJoCo; 774/774 hộp và bóng trên bộ chấm).
+- **Đầu vào:** `observation.images.rear` (camera sát sau đế tay, giống bộ thật), `observation.images.wrist`, `observation.state`.
+- **Action:** 5 góc khớp đích + lệnh kẹp. **Seed:** 3000-3499 (bước 10), bộ chấm dùng 0-2499 nên không trùng.
+- **Mốc so sánh:** ACT train tiếp trên bộ này: hộp 84,2 %, bóng 56,1 % trên 774 seed.
+"""
