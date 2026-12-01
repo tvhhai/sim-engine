@@ -27,7 +27,7 @@ import type {
   Region,
   PlaybackSample,
 } from "../types";
-import { BaseAxes, PickZones3D, ReachBoundary, SceneRig, SensorRig, TableGrid } from "./SceneRig";
+import { BaseAxes, PickZones3D, RadiusRuler, ReachBoundary, SceneRig, SensorRig, TableGrid } from "./SceneRig";
 import { tableBounds } from "../zones";
 import type { PickZones } from "../zones";
 import { SmoothPose } from "./SmoothPose";
@@ -304,6 +304,7 @@ export function SceneView({
           <meshStandardMaterial color="#354149" roughness={0.9} />
         </mesh>
         {!sensor && <TableGrid origin={origin} bounds={table} />}
+        {!sensor && <RadiusRuler origin={origin} bounds={table} />}
         {!sensor && <BaseAxes origin={origin} />}
         {!sensor && showRegion && zones && <PickZones3D zones={zones} bounds={table} />}
         {!sensor && region && showRegion && <ReachBoundary region={region} />}

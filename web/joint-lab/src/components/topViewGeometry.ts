@@ -27,6 +27,10 @@ export type XYViewData = {
 // Match Replay's orthographic viewport, scale, and metre labels.
 export const XY_WIDTH = 520, XY_HEIGHT = 340;
 export const XY_BOUNDS = { x0: -0.44, x1: 0.44, y0: -0.34, y1: 0.31 };
+// Thước bán kính quanh tâm khớp 1: vòng mỗi 5 cm; 37 cm là ranh giới vùng "gần" / "xa" khi chấm ACT / SmolVLA.
+export const RULER_RADII = [0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45];
+export const NEAR_FAR_RADIUS = 0.37;
+export const RULER_LABEL_ANGLE = Math.PI / 3;
 export const XY_SCALE = Math.min(500 / 0.88, 320 / 0.65);
 export const topX = (x: number) => XY_WIDTH / 2 + x * XY_SCALE;
 export const topY = (y: number) => XY_HEIGHT / 2 - (y + 0.015) * XY_SCALE;

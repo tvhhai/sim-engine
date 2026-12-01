@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef } from "react";
 import type { PointerEvent, ReactNode } from "react";
 import { visibleScan, zoneShapes, ZONE_COLORS } from "../zones";
-import { boxOutline, dragPosition, fromTop, topX, topY, wallOutline, xyPoints, XY_BOUNDS, XY_SCALE } from "./topViewGeometry";
+import { boxOutline, dragPosition, fromTop, NEAR_FAR_RADIUS, RULER_LABEL_ANGLE, RULER_RADII, topX, topY, wallOutline, xyPoints, XY_BOUNDS, XY_SCALE } from "./topViewGeometry";
 import type { Point2, XYViewData } from "./topViewGeometry";
 
 const INK = "var(--ink,var(--mantine-color-text,#e6e9ee))";
@@ -10,9 +10,10 @@ const CARD = "var(--card,var(--studio-surface,#1d2128))";
 const HAND = "var(--hand,#e879f9)", BOX = "var(--box,#ff6b69)";
 
 // Shared by Lab and Replay. Editing is enabled only when onMove is supplied.
-export function TopView({ data, showRegion = true, selected = "", onSelect, onMove }: {
+export function TopView({ data, showRegion = true, showRuler = true, selected = "", onSelect, onMove }: {
   data: XYViewData;
   showRegion?: boolean;
+  showRuler?: boolean;
   selected?: string;
   onSelect?: (id: string) => void;
   onMove?: (id: string, x: number, y: number) => void;
@@ -84,6 +85,17 @@ export function TopView({ data, showRegion = true, selected = "", onSelect, onMo
       <defs><clipPath id={clipId}><rect x={topX(-data.table[0])} y={topY(data.table[1])} width={data.table[0] * 2 * XY_SCALE} height={data.table[1] * 2 * XY_SCALE} /></clipPath></defs>
       <rect x={topX(-data.table[0])} y={topY(data.table[1])} width={data.table[0] * 2 * XY_SCALE} height={data.table[1] * 2 * XY_SCALE} fill="var(--table,var(--xy-table,#4a4130))" opacity={0.5} />
       {axes}
+      {showRuler && <g clipPath={`url(#${clipId})`} pointerEvents="none" aria-label="Thước bán kính từ tâm khớp 1">
+        {[...RULER_RADII, NEAR_FAR_RADIUS].map((r) => {
+          const edge = r === NEAR_FAR_RADIUS, major = Math.round(r * 100) % 10 === 0;
+          return <circle key={r} cx={topX(data.origin[0])} cy={topY(data.origin[1])} r={r * XY_SCALE} fill="none" stroke={edge ? "#f59e0b" : "#62d5b0"} strokeWidth={edge ? 1.4 : 0.8} strokeDasharray={edge ? "6 3" : major ? undefined : "2 3"} opacity={edge ? 0.9 : major ? 0.55 : 0.35} />;
+        })}
+        {[...RULER_RADII, NEAR_FAR_RADIUS].map((r) => {
+          const edge = r === NEAR_FAR_RADIUS, x = topX(data.origin[0] + r * Math.cos(RULER_LABEL_ANGLE)), y = topY(data.origin[1] + r * Math.sin(RULER_LABEL_ANGLE));
+          return <text key={r} x={x} y={y} fontSize={edge ? 10 : 9} fontWeight={edge ? 700 : 500} textAnchor="middle" dominantBaseline="middle" fill={edge ? "#f59e0b" : "#62d5b0"} stroke={CARD} strokeWidth={3} paintOrder="stroke">{Math.round(r * 100)}</text>;
+        })}
+      </g>}
+      {showRuler && <text x={508} y={24} fontSize={9} textAnchor="end" fill={MUTED}>vòng bán kính từ tâm khớp 1 (cm) · cam 37 = ranh gần / xa</text>}
       <text x={508} y={314} fontSize={11} fontWeight={700} textAnchor="end" fill={INK}>x (m) →</text>
       <text x={13} y={22} fontSize={11} fontWeight={700} fill={INK}>↑ y (m)</text>
       {showRegion && zoneLayer && <g clipPath={`url(#${clipId})`} pointerEvents="none">

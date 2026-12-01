@@ -28,6 +28,7 @@ import { composeMount } from "../studio/playback";
 import { sector } from "../workspace";
 import { ZONE_COLORS, tableBounds, visibleScan, zoneShapes } from "../zones";
 import type { Bounds } from "../zones";
+import { NEAR_FAR_RADIUS, RULER_LABEL_ANGLE, RULER_RADII } from "./topViewGeometry";
 import type { PickZones } from "../zones";
 
 function AxisLabel({
@@ -110,6 +111,42 @@ export function TableGrid({ origin, bounds }: { origin: Vec3; bounds: Bounds }) 
     <lineSegments geometry={geometry}>
       <lineBasicMaterial color="#5b6a73" />
     </lineSegments>
+  );
+}
+// Thước bán kính trên mặt bàn: vòng tròn tâm khớp 1 mỗi 5 cm, vòng cam 37 cm = ranh giới vùng gần / xa. Cắt theo phần bàn còn hiển thị.
+export function RadiusRuler({ origin, bounds }: { origin: Vec3; bounds: Bounds }) {
+  const rings = useMemo(() => {
+    const make = (radii: number[]) => {
+      const pts: number[] = [];
+      const inside = (x: number, y: number) => x >= bounds.x0 && x <= bounds.x1 && y >= bounds.y0 && y <= bounds.y1;
+      const N = 240, z = 0.4202;
+      for (const r of radii)
+        for (let i = 0; i < N; i++) {
+          const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2;
+          const x1 = origin[0] + r * Math.cos(a), y1 = origin[1] + r * Math.sin(a), x2 = origin[0] + r * Math.cos(b), y2 = origin[1] + r * Math.sin(b);
+          if (inside(x1, y1) && inside(x2, y2)) pts.push(x1, y1, z, x2, y2, z);
+        }
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(pts, 3));
+      return g;
+    };
+    return { normal: make(RULER_RADII), edge: make([NEAR_FAR_RADIUS]) };
+  }, [origin[0], origin[1], bounds.x0, bounds.x1, bounds.y0, bounds.y1]);
+  useEffect(() => () => { rings.normal.dispose(); rings.edge.dispose(); }, [rings]);
+  const labels = [...RULER_RADII, NEAR_FAR_RADIUS].map((r) => ({ r, x: origin[0] + r * Math.cos(RULER_LABEL_ANGLE), y: origin[1] + r * Math.sin(RULER_LABEL_ANGLE) }))
+    .filter(({ x, y }) => x >= bounds.x0 && x <= bounds.x1 && y >= bounds.y0 && y <= bounds.y1);
+  return (
+    <group>
+      <lineSegments geometry={rings.normal} renderOrder={3}>
+        <lineBasicMaterial color="#62d5b0" transparent opacity={0.45} depthWrite={false} />
+      </lineSegments>
+      <lineSegments geometry={rings.edge} renderOrder={3}>
+        <lineBasicMaterial color="#f59e0b" transparent opacity={0.95} depthWrite={false} />
+      </lineSegments>
+      {labels.map(({ r, x, y }) => (
+        <AxisLabel key={r} position={[x, y, 0.426]} label={String(Math.round(r * 100))} color={r === NEAR_FAR_RADIUS ? "#f59e0b" : "#62d5b0"} />
+      ))}
+    </group>
   );
 }
 const ZONE_Z = 0.4203; // ngay trên mặt bàn (0.42), dưới lưới toạ độ
