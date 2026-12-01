@@ -235,16 +235,20 @@ Giả thuyết (xếp theo chi phí kiểm tra):
 Notebook: `learning/colab/so101_act_colab.ipynb`, mục 17 (mới). Trước khi chạy: mở notebook, chạy ô 1-3 và ô hàm dùng chung (mục 3).
 Ô 3 tự `git pull` nhánh `my-work`, nên code mới (`--noise fixed`, mục 17) có sẵn.
 
-| Thứ tự | Ô | Việc | Thời gian ước tính | Ghi chú |
-|---|---|---|---|---|
-| 1 | 17a | ACT v2 ck 20k train thêm 30k bước, dữ liệu cũ (**đối chứng**), chấm s200 ở 10k/20k/30k | ~2,5 giờ train + ~1,5 giờ chấm | |
-| 1 | 17b | Ghi 500 demo bóng mới (seed 4000+), gộp thành 500 hộp + 1 000 bóng | ~0,5-1 giờ | Chạy cùng lúc 17a |
-| 2 | 17c | Như 17a nhưng dữ liệu 1 000 bóng (**thử nghiệm**) | ~4 giờ | Tự chờ 17b |
-| 3 | 17d | SmolVLA 30k, s200 hộp, `--noise fixed` | ~1,5 giờ | Khi GPU rảnh |
-| bất kỳ | 17e | In điểm và so cặp seed với ACT v2 ck 20k | vài giây | Chạy lại thoải mái |
+Bản tiết kiệm (còn 23,55 đơn vị ngày 2026-12-01): mỗi nhánh **20k bước**, chấm bóng s200 ở 10k và 20k, hộp s200 chỉ ở 20k (xem có
+quên hộp không), hai nhánh train **song song** trên cùng L4, bỏ 17d, và **17f tự tắt máy** (`runtime.unassign()`) khi cả hai nhánh xong.
 
-Ước tính dựa trên log cũ: ACT finetune ~23 phút / 5k bước trên L4, chấm s200 hộp ~7-11 phút, bóng ~18 phút. Hai việc train chung GPU
-sẽ chậm hơn. Tổng ~5-6 giờ đồng hồ, ~12-14 đơn vị.
+| Thứ tự | Ô | Việc | Ghi chú |
+|---|---|---|---|
+| 1 | 17a | ACT v2 ck 20k train thêm 20k bước, dữ liệu cũ (**đối chứng**) | |
+| 1 | 17b | Ghi 500 demo bóng mới (seed 4000+), gộp thành 500 hộp + 1 000 bóng | chạy cùng lúc 17a |
+| 2 | 17c | Như 17a nhưng dữ liệu 1 000 bóng (**thử nghiệm**) | tự chờ 17b |
+| 3 | 17f | Tự tắt máy khi 17a và 17c xong / lỗi | chạy ngay sau 17a-17c |
+| bất kỳ | 17e | In điểm và so cặp seed với ACT v2 ck 20k | |
+| sau | 17d | SmolVLA 30k s200 `--noise fixed` | để lần sau |
+
+Ước tính từ log cũ (ACT finetune ~23 phút / 5k bước khi chạy một mình, chấm s200 bóng ~18 phút, hộp ~10 phút): ~3,5-4,5 giờ đồng hồ,
+khoảng 8-10 đơn vị. Đây là ước tính, chưa đo cho lượt này.
 
 Đọc kết quả (17e):
 
@@ -255,7 +259,7 @@ sẽ chậm hơn. Tổng ~5-6 giờ đồng hồ, ~12-14 đơn vị.
 | Cả hai ≈ mốc | Không phải số lượng | Kiểm H3 / H4 (mục 6), xem replay |
 | Hộp tụt > 10 ván | Train thêm làm quên hộp | Giảm lr hoặc trộn lại tỉ lệ hộp |
 
-Tiêu chí dừng để không đốt tiền: ở mốc 10k của cả hai nhánh mà bóng s200 **thấp hơn 120** thì dừng nhánh đó (đang tụt so với mốc 129).
+Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của cả hai nhánh **thấp hơn 115** thì dừng cả hai (đang tụt rõ so với mốc 129).
 
 ---
 
