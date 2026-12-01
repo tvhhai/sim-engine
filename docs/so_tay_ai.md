@@ -1,9 +1,12 @@
-# Sổ tay: từ policy viết tay tới policy AI
+# Sổ tay vận hành: từ policy viết tay tới policy AI
 
-Mở file này mỗi khi bí: đang ở đâu trên lộ trình, việc này làm ở thư mục nào, gặp lỗi thì vào đâu, khái niệm lạ thì tra từ khoá gì.
-Không cần đọc hết một lần. Mục 1 và 2 đọc trước, phần còn lại tra khi cần.
+Cập nhật: 2026-12-01 · **Vai trò: cách làm.** Lộ trình, công cụ và lệnh, bản đồ thư mục, luồng dữ liệu, bảng triệu chứng → việc cần làm, từ điển, đọc log train.
+Mở file này khi cần biết "làm việc X bằng lệnh nào, ở đâu". Mục 1 và 2 đọc trước, phần còn lại tra khi cần.
 
-Từ 2026-12-01: cách debug, đọc điểm có nhiễu, chọn lượng demo và kế hoạch chạy L4 ở [so_tay_debug_ai.md](so_tay_debug_ai.md).
+Hai tài liệu đi kèm, không lặp nội dung:
+
+- [so_tay_debug_ai.md](so_tay_debug_ai.md): cách nghĩ khi debug, đọc điểm có nhiễu, thiết kế thí nghiệm có đối chứng, nhật ký và kế hoạch đang chạy.
+- [bao_cao_ai_2026-12-01.md](bao_cao_ai_2026-12-01.md) và [bao_cao_policy_viet_tay_2026-11-28.md](bao_cao_policy_viet_tay_2026-11-28.md): số liệu và kết luận.
 
 ## 1. Đích đến
 
@@ -21,13 +24,13 @@ Vai trò của policy viết tay từ giờ: **thầy giáo**. Nó làm mẫu, m
 
 | Chặng | Việc | Xong khi | Thư mục |
 |---|---|---|---|
-| 0 (đã xong) | Mô phỏng, policy viết tay, Studio, bộ seed đánh giá | Hộp 4 cm 774/774, bóng 4 cm 774/774 | [Benchmark hộp](benchmark_hop4.md) · [Benchmark bóng](benchmark_bong4.md) |
-| 1 | Ghi dataset từ thầy giáo | Có `datasets/<tên>/`, mở xem được vài ván | `learning/record_dataset.py` |
-| 2 | Train ACT bản nhỏ | Loss giảm đều, có checkpoint | `outputs/train/<lần chạy>/` |
-| 3 | Đánh giá trên 774 seed | Có bảng thành công theo vùng như bảng của policy viết tay | `learning/eval_policy.py` |
-| 4 | Vòng cải thiện: xem lỗi -> thêm dữ liệu -> train lại | Tỉ lệ tăng qua từng vòng | `learning/`, `datasets/` |
-| 5 | Đa dạng hoá: nhiều cỡ, màu, ánh sáng; hộp + bóng | Gắp được cả cỡ chưa từng thấy (vd 3,5 cm) | `learning/configs/` |
-| 6 (sau) | DAgger, RL tinh chỉnh, SmolVLA nhận lệnh chữ, chạy tay thật | | |
+| 0 (xong) | Mô phỏng, policy viết tay, Studio, bộ seed đánh giá | Hộp và bóng 4 cm 774/774 | [bao_cao_policy_viet_tay_2026-11-28.md](bao_cao_policy_viet_tay_2026-11-28.md) |
+| 1 (xong) | Ghi dataset từ thầy giáo | Có `datasets/<tên>/`, mở xem được vài ván | `learning/record_dataset.py` |
+| 2 (xong) | Train ACT, SmolVLA, Diffusion | Loss giảm đều, có checkpoint | `outputs/train/<lần chạy>/` |
+| 3 (xong) | Đánh giá trên s200 và 774 seed | Bảng thành công theo hộp / bóng × gần / xa | `learning/eval_policy.py` |
+| 4 (đang làm) | Vòng cải thiện: xem lỗi → thêm dữ liệu → train lại; hiện tập trung bóng và vùng xa | Điểm tăng có đối chứng | `learning/`, [so_tay_debug_ai.md](so_tay_debug_ai.md) |
+| 5 | Đa dạng hoá: nhiều cỡ, màu, ánh sáng | Gắp được cỡ chưa từng thấy (vd 3,5 cm) | `learning/configs/` |
+| 6 (sau) | RL tinh chỉnh, SmolVLA nhận lệnh chữ, chạy tay thật | | |
 
 `learning/` đã có. Dữ liệu và checkpoint nằm ở ổ D (`D:/vla/datasets`, `D:/vla/outputs`) vì ổ C gần đầy.
 
@@ -94,181 +97,9 @@ file đó MuJoCo vẽ bằng CPU (`llvmpipe`): 0,85 s mỗi ảnh, ghi một vá
 Đo được (T4 High-RAM, 2,7 đơn vị / giờ): ghi 200 ván ~15 phút; train batch 32 được 1,7 bước / giây (30 000 bước ~4 giờ 50 phút).
 A100 và L4 thường hết máy; T4 dễ có máy nhất.
 
-### Kết quả các thí nghiệm ACT (hộp 4 cm, 2026-11-24/25)
+### Kết quả thí nghiệm
 
-Chấm trên 100 seed cách đều trong bộ 774 seed (policy viết tay: ~94 %; gần 99,6 %, xa 81,5 %). Chạy trên GPU nên mỗi lần chấm lệch
-vài % (v1: 26 rồi 19 cùng một checkpoint); chênh dưới ~5 % chưa kết luận được.
-
-| Thí nghiệm (config) | Đầu vào | Học (batch x bước) | Thành công | Gần r<37 | Xa r>=37 |
-|---|---|---|---|---|---|
-| `act_box4_v1` | camera trước + cổ tay | 8 x 20k | 19-26 % | 37 % | 3 % |
-| `act_box4_wrist` | chỉ camera cổ tay | 8 x 20k | **3 %** | 3 % | 3 % |
-| `act_box4_state` | toạ độ thật vật, bát (không ảnh) | 8 x 20k | 10-17 % (30 seed) | | |
-| `act_box4_state_long` | toạ độ thật vật, bát | 32 x 40k | 39-42 % | 49 % | 19 % |
-| `act_box4_topwrist` | camera trên cao + cổ tay | 8 x 20k | **36-39 %** | 40 % | 28 % |
-| `act_box4_topwrist_noise` | như trên, dữ liệu có đẩy lệch | 8 x 20k | 19 % | 19 % | 19 % |
-| `act_box4_topwrist` (Colab) | camera trên cao + cổ tay | 32 x 30k | **40 %** | 49 % | 22 % |
-| `act_box4_topwrist_500` (Colab L4) | camera trên cao + cổ tay, **500 ván** | 32 x 60k | **59 %** | 71 % | 34 % |
-| `act_box4_topwrist_500_dagger1` (Colab T4) | như trên, train tiếp trên 500 ván + **300 ván DAgger** | 32 x +20k | **74 %** | 90 % | 41 % |
-| `act_box4_topwrist_500_dagger2` (Colab L4) | vòng 2: +300 ván DAgger (thầy min-jerk, sửa "hộp đã ở bát") | 32 x +20k | 68 % (last); **85 %** ở checkpoint 10k | 93 % | 69 % |
-| `act_box4_topwrist_500_dagger3` (Colab L4) | vòng 3: từ checkpoint 10k vòng 2, +500 ván DAgger (tổng 500 + 1100) | 32 x +30k | 5k/10k/15k/20k/25k/30k = 69/73/53/**79**/73/77 % | 91 % (20k) | 53 % (20k) |
-| gộp 3 checkpoint (d2 10k + d3 20k + d3 30k) | trung bình action, **774 seed** | | **84,8 %** | 91 % | 70 % |
-| `act_box4_topwrist_mj` (Colab L4) | train từ đầu: 500 ván min-jerk mới + DAgger vòng 2-3, **774 seed** | 32 x 60k | 30k/40k/50k/60k = 57/49/**59**/48 % | 63 % (50k) | 50 % (50k) |
-| `act_box4_topwrist_d3cos` (Colab L4) | vòng 3 ck 20k train tiếp, **lr giảm dần**, cùng dữ liệu, **774 seed** | 32 x +10k | 2,5k/5k/7,5k/10k = 76,4/76,4/**81,5**/81,1 % | | |
-| `act_box4_topwrist_500_dagger4` (Colab L4) | vòng 4: +500 ván DAgger do **gộp 3 checkpoint lái**, từ vòng 3 ck 20k, lr giảm dần, **774 seed** | 32 x +20k | 5k/10k/15k/20k = 62,7/75,8/83,2/**84,1** % | 89,7 % (20k) | 71,4 % (20k) |
-| gộp 3 mạng mới (d4 15k + d3cos 7,5k + 10k) | trung bình action, **774 seed** | | **85,5 %** | 91,4 % | 72,3 % |
-
-**Chấm đủ 774 seed** (100 seed quá nhiễu): vòng 2 ck 10k **602/774 (77,8 %)**, gần 86 %, xa 58 %; vòng 3 ck 20k 601 (77,6 %), gần 88 %,
-xa 53 %; vòng 3 ck 30k 601 (77,6 %). Ba mạng ngang nhau; mạng chọn dùng: `MyDrive/vla/outputs/train/act_box4_topwrist_500_dagger2_colab/checkpoints/010000/pretrained_model` (vùng xa tốt nhất). Chỉ 455 seed đạt ở cả ba, 725 seed đạt ở ít nhất một, 49 seed hỏng cả ba.
-
-Rút ra:
-1. **Camera phải thấy vật ngay từ đầu ván.** Ở home camera cổ tay không thấy hộp: chỉ cổ tay 3 %. Camera trước thấy hộp ~6x6 điểm
-   ảnh: 19-26 %, vùng xa 3 %. Camera trên cao (hộp ~12x12 điểm ảnh): 36-40 %, vùng xa 22-28 %.
-2. **Train thiếu.** Checkpoint 5k / 10k / 20k của v1: 0 / 2 / 6 trên 30 seed. Bản toạ độ: 8 x 20k được 10-17 %, 32 x 40k được 39-42 %.
-3. **Biết chính xác vật ở đâu vẫn chỉ ~40 %.** Lỗi còn lại ở điều khiển: AI chậm hơn thầy, nhả kẹp theo "thời gian" chứ chưa theo
-   "vị trí" (seed 3000: nhả khi hộp còn cách tâm bát 2-3 cm, cao 4 cm). Cần thêm dữ liệu và học lâu hơn nữa.
-4. **Đẩy lệch kiểu đơn giản làm tệ đi (36 -> 19 %).** ACT đoán chuỗi 50 action; trong dữ liệu có nhiễu, các action sau là phản ứng
-   với những lần bị đẩy ngẫu nhiên tiếp theo, mạng không đoán được. Muốn dạy sửa sai thì nên dùng DAgger (cho AI tự chạy, thầy sửa
-   ở chỗ AI lệch) thay vì đẩy ngẫu nhiên.
-5. **Thêm dữ liệu có tác dụng rõ nhất tới giờ:** cùng camera, 200 -> 500 ván (và 30k -> 60k bước) đưa 40 % lên 59 %. Vùng xa vẫn
-   kém (34 %): 17 ván kẹp được nhưng hỏng, 24 ván chưa kẹp được. L4 train 4,6 bước/giây (T4 1,75); 60k bước ~3,6 giờ.
-6. **DAgger vòng 1 hiệu quả hơn thêm dữ liệu thường:** AI tự lái một đoạn ngẫu nhiên, thầy (bản min-jerk) tiếp quản và làm nốt, ghi
-   300 ván "thầy sửa" (`learning/dagger.py`), gộp với 500 ván rồi train tiếp 20k bước: 59 % -> 74 % (gần 71 -> 90 %, xa 34 -> 41 %).
-   Ván chưa kẹp được giảm mạnh (24 -> 5), ván kẹp được mà hỏng tăng nhẹ (17 -> 21): chỗ yếu giờ là mang / thả, nhất là vùng xa.
-   23 seed mới đạt, 8 seed mới hỏng; bước trung vị của ván cùng đạt 130 -> 148 (thầy min-jerk đi chậm hơn). Ghi 300 ván + train
-   20k trên T4 mất khoảng 5,5 giờ.
-7. **Checkpoint cuối không phải checkpoint tốt nhất; điểm dao động mạnh.** Chấm mọi checkpoint: vòng 1 5k/15k/20k = 74/63/74, vòng 2
-   5k/10k/15k/20k = 78/**85**/78/68. Cùng một vòng mà chênh tới 17 điểm, và giữa hai checkpoint có ~20 seed đổi đạt/hỏng: chấm một
-   checkpoint trên 100 seed rất nhiễu (sai số chuẩn ~±4-5 điểm), train tiếp quá lâu với lr cố định làm tụt. Từ vòng 3 notebook tự chấm
-   mọi checkpoint và vòng sau xuất phát từ checkpoint tốt nhất (`BASE_CKPT`), không lấy `last`.
-8. **Vòng 3 không vượt vòng 2** (tốt nhất 79 % so với 85 %), dù thêm 500 ván và train lâu hơn; checkpoint 15k tụt hẳn xuống 53 %. Mức
-   thật của các mạng tốt có lẽ quanh 75-80 %; 85 % của vòng 2 có thể một phần nhờ may trên 100 seed. Chấm lại trên đủ 774 seed để
-   chọn mạng (xem dòng dưới bảng).
-9. **Chấm 774 seed: DAgger đưa ACT lên ~78 %, vòng 3 không thêm được gì.** 85 % của vòng 2 trên 100 seed là may (774 seed: 77,8 %).
-   Ba mạng tốt nhất cùng ~601/774 nhưng hỏng ở seed khác nhau (725 seed đạt ở ít nhất một mạng): lỗi còn lại phần lớn là "không ổn
-   định" chứ không phải "không biết làm". Hướng tiếp: lr nhỏ hơn / giảm dần khi train tiếp, trung bình trọng số hoặc trung bình
-   action của nhiều checkpoint, temporal ensembling; luôn chấm 774 seed (hoặc ít nhất 300) trước khi kết luận.
-10. **Đi một mạch 50 action** (`--n-action-steps 50`) thường bằng hoặc tốt hơn đoán lại sau 20 bước; đoán lại sau 5 bước tệ hẳn.
-11. **Gộp 3 checkpoint (trung bình action) đưa 77,8 % lên 84,8 %.** `eval_policy --policy A B C`: mỗi bước cả ba mạng cùng đoán,
-    chạy trung bình action thang thật (không trung bình trọng số vì mỗi vòng chuẩn hoá theo thống kê dataset riêng). Ba mạng vòng 2 ck
-    10k + vòng 3 ck 20k + ck 30k, 774 seed: **656/774 (84,8 %)**, gần 91 %, xa **70 %** (mạng lẻ tốt nhất: 602, gần 86 %, xa 58 %);
-    kẹp được mà hỏng 58, chưa kẹp được 60 (mạng lẻ: 93 / 79). Theo số mạng lẻ đạt seed đó: 3/3 -> gộp đạt 440/455, 2/3 -> 139/169,
-    1/3 -> 63/101, 0/3 -> 14/49. Bước trung vị ván đạt gần như cũ (175 so với 171). Cái giá: chạy 3 mạng mỗi bước (L4: ~3,3 s/ván
-    so với ~1,2 s). Temporal ensembling (`--temporal-ensemble 0.01`) trên mạng lẻ thì tệ đi rõ (4/9 ván đầu) và chậm, đã dừng.
-12. **Dữ liệu lẫn hai thầy.** 500 ván gốc ghi bằng `ScriptedPolicyHybrid` bản gốc (đi nhanh, trung vị ~130 bước), ván DAgger ghi bằng
-    bản min-jerk (chậm, thả thấp, kéo vòng cung); DAgger vòng 1 còn chưa có bản sửa "hộp đã ở bát". Cùng cảnh hai lệnh khác nhau thì
-    ACT học trung bình, có thể là một lý do mạng chập chờn. Thử train lại từ đầu trên dữ liệu một thầy: 500 ván min-jerk mới
-    (seed 3000-4999) + DAgger vòng 2-3 (config nay là `act_scratch.yaml`), xem mục 13.
-13. **Train lại từ đầu trên dữ liệu một thầy KÉM HƠN: tốt nhất 59 %** (774 seed). Checkpoint 10k/20k/30k/40k/50k/60k =
-    ~23 / ~29 (dừng chấm giữa chừng) / 57,0 / 49,2 / **59,2** / 48,4 %. Ck 50k: gần 63 %, xa 50 %; kẹp được mà hỏng 158, chưa kẹp được
-    158 (mạng dagger2 ck 10k: 93 / 79); bước trung vị ván đạt 207 (dagger2: 171). Ngang mạng 500 ván gốc (59 % trên 100 seed), tức
-    800 ván DAgger gần như không giúp gì khi train từ đầu. Lý giải:
-    - Ván DAgger là "thầy sửa lỗi CỦA MỘT MẠNG CỤ THỂ" (cảnh do mạng cũ tự lái tới). Thêm vào khi fine-tune chính mạng đó thì trúng chỗ
-      nó yếu; train mạng mới từ đầu thì mạng mới sai ở chỗ khác, các đoạn sửa đó lệch chỗ. Chuỗi cũ còn train tổng cộng nhiều hơn
-      (60k + 20k + 20k + 10k step).
-    - 800/1300 ván là đoạn "thầy tiếp quản" (nhấc lên rồi tiếp cận lại từ giữa chừng), chỉ 500 ván đầy đủ từ home: mạng thấy ít ví dụ
-      đi một mạch từ home tới vật, nên vùng gần còn kém hơn cả mạng 500 ván gốc.
-    - Điểm vẫn dao động mạnh giữa các checkpoint (49 / 59 / 48 %) dù dữ liệu chỉ một thầy: lẫn hai thầy không phải nguyên nhân chính
-      của sự chập chờn; lr cố định 3e-5 tới cuối vẫn là nghi phạm.
-    Kết luận: mạng tốt nhất vẫn là **gộp 3 checkpoint DAgger (84,8 %)**. Muốn dùng dữ liệu một thầy thì phải đi lại chuỗi DAgger từ mạng
-    mới (mỗi vòng AI mới lái, thầy min-jerk sửa), không thay được bằng một lần train từ đầu.
-14. **lr giảm dần là thứ thiếu: mạng lẻ lên 81,5 %.** Train tiếp vòng 3 ck 20k (601/774) thêm 10k step trên đúng dữ liệu cũ, lr cosine
-    3e-5 -> 0 (`act_finetune.yaml`): ck 2,5k / 5k / 7,5k / 10k = 591 / 591 / **631 (81,5 %)** / 628 (81,1 %). Hai checkpoint cuối (lr đã
-    nhỏ) cao và sát nhau: hết cảnh điểm nhảy 49 / 59 / 48 % như khi lr cố định. Không thêm dữ liệu nào, chỉ đổi lịch lr. Từ vòng 4 mọi
-    lần train tiếp dùng lịch này. Mạng: `MyDrive/vla/outputs/train/act_box4_topwrist_d3cos_colab/checkpoints/007500/pretrained_model`.
-15. **DAgger vòng 4 + lr giảm dần: mạng lẻ 84,1 %, gộp 85,5 %.** 500 ván DAgger do mạng gộp 3 checkpoint (84,8 %) lái (mạng giỏi tự
-    xong ~60 % lần tách nhánh, thầy chỉ sửa ca khó), train tiếp vòng 3 ck 20k 20k step lr cosine. Ck 5k/10k/15k/20k = 62,7 / 75,8 /
-    83,2 / **84,1 %**: với lr giảm dần, checkpoint **cuối** là tốt nhất (giữa chừng lr còn cao nên điểm thấp); không còn phải chọn
-    checkpoint may rủi. Ck 20k: xa 71,4 %, kẹp được mà hỏng chỉ 44. Một mạng lẻ giờ bằng gộp 3 mạng cũ, chạy nhanh gấp 3. Gộp d4 15k +
-    d3cos 7,5k + 10k: **662/774 (85,5 %)**, xa 72,3 %; gộp d4 20k + d4 15k + d3cos 7,5k cũng đúng 662. Hơn 656 của gộp cũ nhưng trong
-    mức nhiễu (±1,4 điểm), tức đang chạm trần ~85 %
-    của ACT trên bài này. Mạng nên dùng (một mạng): `MyDrive/vla/outputs/train/act_box4_topwrist_500_dagger4_colab/checkpoints/020000/pretrained_model`.
-16. **ACT tốt nhất (d4 ck 20k) còn hỏng ở đâu** (123/774 seed hỏng). 115 ca thầy min-jerk làm được, chỉ 8 ca thầy cũng hỏng: còn nhiều
-    chỗ học được, chưa chạm giới hạn của thầy. Theo bán kính: r < 20 cm 82 % (thầy 98 %), 20-37 cm 91-93 % (thầy ~100 %), 37-40 cm 81 %
-    (thầy 96 %), **40-45 cm 59 % (thầy 88 %)**: phần lớn khoảng cách còn lại nằm ở vòng ngoài cùng và vòng sát chân đế (thầy có động
-    tác riêng cho cả hai: hộp xa kéo trượt vào rồi gắp lại, hộp sát đế dời ra ngoài khi nhấc).
-    - Kẹp được mà hỏng (44): 29 làm rơi giữa đường, 10 rơi gần chỗ cũ, 5 nằm sát thành bát; 30/44 ở r >= 37 cm.
-    - Chưa kẹp được (79): 49 ca đẩy hộp lệch > 2 cm; 28 ca không khép kẹp lần nào; lần khép đầu lệch ngang (y) trung vị 34 mm,
-      tức kẹp trượt sang cạnh hộp chứ không phải sai độ cao (z lệch ~6 mm).
-    Hướng: thêm dữ liệu đúng chỗ yếu (DAgger chỉ trên seed r >= 37 cm và r < 20 cm), hoặc mô hình giữ được nhiều cách làm (Diffusion).
-17. **SmolVLA (fine-tune từ `lerobot/smolvla_base`) còn xa ACT: tốt nhất 61 % trên 100 seed, chững từ 30k.** Cùng dữ liệu ACT tốt nhất (~2 100
-    ván, 318k khung), batch 32, lr 1e-4 cosine, khoá phần nhìn (mặc định). L4: ~1,05 s/step một mình, 20k step 5,4 giờ. Chấm 100 seed
-    (`--limit 100`, cách đều trong bộ 774), con số trong ngoặc là số action làm trước khi đoán lại (`--n-action-steps`):
-    - 10k (50): 22/94 (dừng giữa chừng); 10k (10): 7/52 (dừng). 20k (50): 30/100; **20k (10): 53/100**; 20k (5): 17/63 (dừng).
-    - Train tiếp 20k -> 40k (resume `--steps=40000`): **30k (10): 61/100** (gần 74 %, xa 34 %); 40k (10): 57/100 (gần 74 %, xa
-      22 %). 10k -> 20k -> 30k -> 40k = 13 -> 53 -> 61 -> 57: **đã chững** (lệch 4 điểm nằm trong sai số 100 seed), train thêm với
-      phần nhìn khoá không đủ đuổi ACT.
-    - **Đoán lại sau 10 action** gần gấp đôi so với làm hết 50 (mặc định): SmolVLA đoán 50 action một lần rồi chạy mù 50 bước (~1,7 s
-      sim), sai lệch tích lại; đoán lại sau 5 thì tệ đi (chuỗi mới hay "giật" khỏi chuỗi cũ). ACT ngược lại: 50 tốt nhất (mục 10).
-    - Đã kiểm tra pipeline không lệch: config sau fine-tune có `camera1/2/3`, preprocessor đổi `top -> camera1`, `wrist -> camera2`,
-      camera3 bù ảnh trống ở cả train lẫn chấm; điểm thấp là do mạng chứ không do lỗi nối.
-    - Chấm chậm: ~8 s/ván (50) đến ~25 s/ván (10) trên L4 dùng chung, 774 seed mất 2-5 giờ. Nên chấm 100 seed để lọc, chỉ chấm 774
-      khi đã sát ACT.
-    - Vì sao yếu (giả thuyết, chưa kiểm): phần nhìn SmolVLM bị khoá, ảnh resize lên 512 có pad, hộp 4 cm còn ~10 điểm ảnh trong ảnh
-      gốc; mạng định vị hộp thô hơn ACT (ResNet18 train cùng). Thử tiếp: mở khoá phần nhìn (`--policy.freeze_vision_encoder=false`,
-      chậm và tốn bộ nhớ hơn); train lâu hơn đã thử, chững ở 30k-40k.
-    - Đo offline (2026-11-27, 31 seed chấm, script ngoài repo `probe_offline.py`): thầy chạy ván, mỗi 5-10 bước hỏi mạng 10 action
-      tới từ đúng quan sát đó (không vòng kín), so lệch trung bình với 10 action thầy (thang [-1, 1]). ACT d4 20k / SmolVLA 30k /
-      Diffusion 60k:
-      - đi tới hộp (phase 0-1): khớp 0,020 / **0,048** / 0,044; riêng wrist_roll 0,014 / **0,054** / 0,042.
-      - hạ xuống hộp (2-3): khớp 0,017 / **0,029** / 0,024; wrist_roll 0,030 / **0,058** / 0,049; lệnh kẹp 0,26 / **0,37** / 0,33.
-      - kẹp, mang (4-7): ba mạng như nhau (~0,007-0,010) -> dữ liệu và nối pipeline không lỗi.
-      - thả, về (8-10): 0,017 / 0,023 / **0,049** -> chỗ yếu của Diffusion (khớp "gắp được rồi vẫn hỏng" 21 ván).
-      Dời hộp ±1-2 cm lúc tay lơ lửng trên hộp, cho mạng tự lái tới lúc khép kẹp: đầu kẹp dời theo hộp (1 = theo đúng) ACT 0,67 /
-      0,77 (x / y, trung vị), SmolVLA **0,55 / 0,59**, Diffusion 0,69 / 0,63. Kết luận: SmolVLA không hỏng, nhưng bám vị trí hộp yếu
-      hơn ACT ~20 %, xoay cổ tay và canh lúc khép kẹp kém gấp ~1,5-2 lần, đúng chỗ phải nhìn chi tiết hộp. Khớp với 22 ván không gắp
-      được (ACT 11) và lệch độ cao lúc khép 12 mm (ACT 7). Bước tiếp: mở khoá phần nhìn.
-18. **Diffusion Policy (train từ đầu) tăng đều theo số step, chưa bão hoà.** `learning/configs/diffusion_scratch.yaml` (mục 8b), cùng
-    dữ liệu, U-Net 256/512/1024 (89 triệu tham số), DDIM 10 bước, batch 32. L4 ~2,9 step/s một mình (~1,3 khi chung GPU với SmolVLA).
-    100 seed: ck 10k / 20k / 30k = 11 / 32 / **53** %. Loss 0,022 (2k) -> 0,004 (30k). Train tiếp 30k -> 60k (resume với `--steps=60000`:
-    lịch cosine được tính lại theo 60k nên lr nhảy lên ~5e-5 ở step 30k rồi giảm dần): ck 40k 45/100, tụt ở gần (68 -> 44 %) nhưng
-    xa tăng (22 -> 47 %); lr còn cao nên chưa ổn định. Khi lr nhỏ lại: **ck 50k 62/100, ck 60k 66/100** (gần 71 %, xa 56 %, xa tốt
-    nhất trong các mạng mới nhưng còn dưới ACT 71 %). Loss 0,003 ở 60k. Chấm nhanh (~7-12 s/ván).
-    Vẫn còn tăng (53 -> 62 -> 66); muốn so ACT phải train tới khi điểm thôi tăng, bài báo Diffusion Policy train 100k+ step.
-
-Bảng chấm nhanh 100 seed (đêm 2026-11-26/27, Colab L4), cùng 100 seed cách đều của bộ 774:
-
-| Mạng | 100 seed | Gần r<37 | Xa r>=37 |
-|---|---|---|---|
-| ACT d4 ck 20k (mốc, 774 seed) | 84,1 % | 89,7 % | 71,4 % |
-| SmolVLA 20k, làm 50 rồi đoán lại | 30 % | 34 % | 22 % |
-| SmolVLA 20k, làm 10 rồi đoán lại | **53 %** | 65 % | 28 % |
-| SmolVLA 30k, làm 10 rồi đoán lại | **61 %** | 74 % | 34 % |
-| SmolVLA 40k, làm 10 rồi đoán lại | 57 % | 74 % | 22 % |
-| Diffusion 10k / 20k / 30k | 11 / 32 / **53 %** | 15 / 41 / 68 % | 3 / 13 / 22 % |
-| Diffusion 40k (lr vừa nhảy lên) | 45 % | 44 % | 47 % |
-| Diffusion 50k / 60k | 62 / **66 %** | 69 / 71 % | 47 / **56 %** |
-
-19. **Chuỗi camera rear (2026-11-27/28): ACT tốt nhất 79,5 % trên 774 seed, chưa vượt mốc 84,1 % của camera trên cao.** Camera `rear`
-    (sát sau đế tay, giống bộ thật) + cổ tay; 500 ván thầy (camera rear + top + cổ tay, chia seed theo bước nhảy) rồi DAgger 4 vòng x 300
-    ván (mạng lái = checkpoint điểm validation cao nhất vòng trước). Chọn checkpoint trên **bộ validation** (100 seed của 2500-2999), chấm
-    cuối trên 774 seed. Colab A100 rồi L4.
-
-    | Mạng | Chấm nhanh / validation 100 seed | Gần | Xa |
-    |---|---|---|---|
-    | ACT train từ đầu 500 ván, ck 50k (60k tụt còn 32 %) | 67 % (bộ 774) | 81 % | 38 % |
-    | ACT DAgger 1, ck 15k | 82 % (val) | 90 % | 62 % |
-    | ACT DAgger 2, ck 15k | 82 % (val) | 89 % | 66 % |
-    | ACT DAgger 3, ck 5k / 10k / 15k / 20k | **87** / 53 / 78 / 86 % (val) | 93 / 62 / 90 / 96 % | 72 / 31 / 48 / 62 % |
-    | ACT DAgger 4, ck 5k / 10k / 15k / 20k | 74 / 74 / 79 / 80 % (val) | 92 / 86 / 87 / 86 % | 31 / 45 / 59 / 66 % |
-    | **ACT DAgger 3 ck 5k, đủ 774 seed** | **615/774 = 79,5 %** | 88,1 % | 60,1 % |
-    | SmolVLA mở khoá phần nhìn (`smolvla_rear_unfrozen.yaml`), 500 ván, 20k / 25k / 30k | 63 / 65 / **73 %** (val) | 76 / 82 / 80 % | 31 / 24 / 55 % |
-
-    - **Điểm validation 100 seed lạc quan ~7 điểm so với 774 seed** (87 -> 79,5): chọn mạng cao nhất trong ~16 checkpoint trên 100 seed
-      (±4-5 điểm mỗi lần chấm) là chọn cả may mắn. Lần sau chọn trên 200-300 seed validation, hoặc gộp vài checkpoint.
-    - **Checkpoint ACT dao động rất mạnh** giữa các mốc 5k (vòng 3: 87 -> 53 -> 78 -> 86 %): không lấy checkpoint cuối; gộp nhiều
-      checkpoint (trung bình action) từng giúp +1,5 điểm ở chuỗi cũ (mục 15).
-    - **DAgger vòng 4 không giúp** (validation tối đa 80 % < 87 % vòng 3): với 300 ván / vòng, ACT camera rear đã chững quanh 80 %.
-    - SmolVLA mở khoá phần nhìn: 61 % (khoá, 2 100 ván) -> 73 % (mở, chỉ 500 ván). Train tiếp 10k trên dữ liệu DAgger vòng 1-3 (1 400 ván,
-      batch 16, L4) đã xong; chấm validation lần đầu hỏng vì tràn bộ nhớ (3 việc chung L4 22 GB), đang chấm lại.
-    - Bóng 4 cm: thầy mới (commit `46745a3`, min-jerk có thử trước đường kẹp) ghi 500/500 ván (thầy cũ V1: 500/508), dataset
-      `so101_ball4mj_reartopwrist` trên Drive; thầy hộp không đổi (41 seed giống hệt từng action).
-    - Bài học vận hành L4 (22 GB): không chạy train SmolVLA + train ACT + chấm SmolVLA cùng lúc.
-    - **SmolVLA train tiếp trên dữ liệu DAgger tụt:** ck 2,5k / 5k / 7,5k / 10k = 34 / 56 / 60 / 62 % val (xa 7 / 21 / 24 / 28 %), dưới
-      73 % của 30k. Ván DAgger là thầy sửa lỗi của ACT (cảnh do ACT lái tới), không trúng chỗ SmolVLA yếu.
-    - **ACT hộp + bóng** (notebook mục 13; từ DAgger 3 ck 5k, 20k step trên 1 700 ván hộp + 500 ván bóng): hộp val 82 / 78 / 82 / 80 %
-      (không quên), bóng val 47 / 49 / 58 / **59 %** ở 5k / 10k / 15k / 20k, còn tăng.
-    - **Gộp 3 mạng ACT rear (d3 5k + d3 20k + d2 15k) không giúp:** 604/774 (78,0 %), xa 55,5 %, dưới mạng lẻ d3 5k (79,5 %). Báo cáo cho review: `docs/bao_cao_ai_2026-11-28.md`.
+Số liệu và kết luận nằm ở hai báo cáo ghi ở đầu trang, không lặp lại ở đây.
 
 ## 3. Thư mục nào làm gì
 
@@ -288,16 +119,18 @@ Bảng chấm nhanh 100 seed (đêm 2026-11-26/27, Colab L4), cùng 100 seed cá
 | `results/` | Kết quả quét, danh sách seed theo dõi | Xem seed nào đang được theo dõi |
 | `docs/` | Tài liệu (file này nằm ở đây) | Khi bí |
 
-### Phần sẽ thêm cho AI
+### Phần AI (`learning/`)
 
 | Thư mục / file | Chức năng | Ví von |
 |---|---|---|
-| `learning/lerobot_env.py` | Đổi dữ liệu của env sang "ngôn ngữ" LeRobot: `observation.state`, `observation.images.front`, `observation.images.wrist`, `action` | Phiên dịch viên |
+| `learning/sim_setup.py` | Cầu nối env ↔ LeRobot: camera, khung dữ liệu (`observation.state`, `observation.images.*`, `action`), action 6 ↔ 7 số, bộ 774 seed chấm | Phiên dịch viên |
 | `learning/record_dataset.py` | Cho thầy giáo chạy nhiều ván, chỉ giữ ván thành công, ghi thành dataset | Quay video bài giảng |
-| `learning/configs/*.yaml` | Công thức của một lần train: dùng dataset nào, mạng nào, bao nhiêu bước | Công thức nấu ăn |
-| `datasets/<tên>/` | Dữ liệu đã ghi (ảnh, góc khớp, action). Không commit vì nặng | Bộ video bài giảng |
-| `outputs/train/<lần chạy>/` | Checkpoint (bộ trọng số mạng đã học) + log loss. Không commit | Bộ não đã học xong |
-| `learning/eval_policy.py` | Cho mạng tự chạy trên 774 seed, ra bảng thống kê + replay xem trong Studio | Bài kiểm tra cuối kỳ |
+| `learning/configs/*.yaml` + `train.py` | Công thức một lần train: dataset, mạng, số bước | Công thức nấu ăn |
+| `learning/dagger.py`, `merge_datasets.py` | Một vòng DAgger; gộp dataset | Thầy sửa bài, nộp chung |
+| `learning/eval_policy.py` | Cho mạng tự chạy trên bộ seed, ra bảng thống kê + replay xem trong Studio | Bài kiểm tra |
+| `learning/stats_tools.py` | `swap` / `keep` / `check` thống kê chuẩn hoá giữa các checkpoint | Đồng hồ đo đơn vị |
+| `datasets/<tên>/` | Dữ liệu đã ghi (ảnh, góc khớp, action). Không commit | Bộ video bài giảng |
+| `outputs/train/<lần chạy>/` | Checkpoint (trọng số mạng đã học) + log loss. Không commit | Bộ não đã học xong |
 
 ## 4. Luồng dữ liệu một vòng
 
@@ -404,7 +237,7 @@ Mục 1-3 bạn đã chạm nhiều qua phần policy viết tay. Mục 4-9 họ
 | **checkpoint / `last`** | Bản lưu trọng số tại một step (`checkpoints/010000/`). `last` trỏ tới bản mới nhất, không phải bản tốt nhất | Vòng 2: `last` 68 %, ck 10k 85 % (100 seed) |
 | **`pretrained_model/`** | Thư mục dùng được của checkpoint: `config.json` + `model.safetensors` + bộ chuẩn hoá. Đưa thẳng cho `eval_policy --policy` | |
 | **resume** | Train tiếp từ checkpoint cuối sau khi bị ngắt (giữ cả trạng thái optimizer, step) | `lerobot-train --resume=true` |
-| **train từ đầu / fine-tune** | Từ đầu: trọng số ngẫu nhiên (trừ ResNet18 đã học sẵn ImageNet). Fine-tune: bắt đầu từ một checkpoint đã train | DAgger 1-3: fine-tune; bản min-jerk: từ đầu |
+| **train từ đầu / fine-tune** | Từ đầu: trọng số ngẫu nhiên (trừ ResNet18 đã học sẵn ImageNet). Fine-tune: bắt đầu từ một checkpoint đã train. Với LeRobot 0.7, `--policy.path` thay thống kê chuẩn hoá bằng của dataset mới (SmolVLA nhạy, ACT ít nhạy) | DAgger: fine-tune; train từ đầu kém hơn |
 | **vòng kín (closed loop) / lỗi cộng dồn** | Lúc chấm không có thầy: action của mạng đổi cảnh, cảnh mới vào lại mạng. Lệch nhỏ cộng dồn đưa tay tới cảnh chưa từng thấy | Lý do loss thấp mà vẫn gắp hỏng |
 | **DAgger kiểu thầy tiếp quản** | AI lái `t_b` bước (15-250), thầy reset từ tư thế hiện tại và làm nốt; chỉ ghi đoạn thầy làm. `ai_ok`: AI tự xong (bỏ), `teacher_ok`: ghi, `teacher_fail` / `teacher_slow` (> 400 khung): bỏ | `learning/dagger.py` |
 | **gộp dataset (merge)** | Nối nhiều dataset LeRobot thành một để train | `learning/merge_datasets.py` |
@@ -414,8 +247,10 @@ Mục 1-3 bạn đã chạm nhiều qua phần policy viết tay. Mục 4-9 họ
 | **gần / xa** | Vật cách trục khớp 1 dưới / từ 37 cm. Xa thì tay vươn gần hết, kẹp nghiêng nên khó | |
 | **kẹp được mà hỏng / chưa kẹp được** | Hai kiểu hỏng: mang, thả kém / tìm, tiếp cận vật kém | `grasped_but_failed` / `never_grasped` |
 | **`close_err_mm`** | Lần đầu mạng khép kẹp, đầu kẹp lệch tâm vật bao nhiêu mm (x, y, z) | Xem "kẹp vào không khí" |
-| **nhiễu khi chấm** | Tỉ lệ đo trên n seed lệch khoảng ±sqrt(p(1-p)/n). p ~ 0,8: 100 seed ±4 điểm, 774 seed ±1,4 điểm | 85 % trên 100 seed thành 77,8 % trên 774 |
-
+| **nhiễu khi chấm** | Tỉ lệ đo trên n seed lệch khoảng ±sqrt(p(1-p)/n). p ~ 0,8: 100 seed ±4 điểm, 774 seed ±1,4 điểm. Cách đọc: [so_tay_debug_ai.md](so_tay_debug_ai.md) mục 3 | 85 % trên 100 seed thành 77,8 % trên 774 |
+| **s200** | 200 seed phân tầng (2500–2699), mỗi ô vị trí một seed; dùng chọn checkpoint | `quick(..., limit=200)` trong notebook |
+| **cosine schedule** | lr giảm mượt về 0 ở cuối lần train; checkpoint cuối thường tốt nhất | `act_finetune.yaml` |
+| **flow matching** | Cách SmolVLA sinh action: bắt đầu từ nhiễu ngẫu nhiên rồi khử nhiễu; nên mỗi lần đoán có nhiễu khác | `eval_policy --noise fixed` |
 ### Đọc log khi train: khi nào dừng sớm
 
 Một lần train dài 4-6 giờ; phần lớn lỗi lộ ra trong **5-15 phút đầu**. Kỹ sư không chờ hết rồi mới xem: đọc đầu log, theo dõi loss vài
