@@ -177,7 +177,20 @@ Bảng ra quyết định:
 
 Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của **cả hai** nhánh thấp hơn 115 thì dừng (đang tụt rõ so với mốc 129).
 
-**Trạng thái:** đã khởi chạy lúc 12:45 (giờ Việt Nam, 2026-12-01): 17a đang train, 17b đang ghi demo bóng, 17c chờ 17b, 17f đã bật. Kết quả sẽ ghi vào mục này.
+**Kết quả (chạy 12:45 → 15:50 giờ Việt Nam, 2026-12-01, s200, mốc ACT v2 ck 20k: bóng 129, hộp 180):**
+
+| Nhánh | Bóng ck 10k | Bóng ck 20k | Hộp ck 20k | Bóng so mốc (được / mất) |
+|---|---:|---:|---:|---|
+| 17a đối chứng (dữ liệu cũ) | 107 | **136** | 177 | 28 / 21 |
+| 17c thử nghiệm (+500 demo bóng) | 115 | **132** | 173 | 29 / 26 |
+
+Đọc kết quả:
+
+1. **Cả hai nhánh chỉ nhích khỏi mốc +7 và +3 ván bóng**, đều dưới ngưỡng tin (≥ 8–10 ván). Số seed đổi kết quả mỗi lần rất lớn (21–29 được, 21–26 mất): đó chính là mức nhiễu.
+2. **Thêm 500 demo bóng không giúp** (132 so với 136, chênh −4 là nhiễu). Hộp tụt nhẹ ở cả hai (177 và 173 so với 180); chưa đủ để kết luận quên hộp.
+3. Rơi vào dòng "Cả hai ≈ mốc" của bảng quyết định: **nút thắt không phải số lượng** demo hay số bước train. Hướng tiếp: kiểm H3 (cách kẹp bóng, xem replay) và H4 (`--n-action-steps 10`), không ghi thêm demo bóng.
+4. Ck 10k thấp ở cả hai nhánh (107, 115) do lr khởi động lại; ck cuối của lịch cosine mới đáng so.
+5. Chi phí thực tế: khoảng 3 giờ máy chạy (~7 đơn vị), thấp hơn ước tính 8–10.
 
 ---
 
@@ -197,7 +210,7 @@ Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của
 
 ## 9. Việc còn mở
 
-- Ghi kết quả mục 17 vào mục 7 (sổ tay này) và [bao_cao_ai_2026-12-01.md](bao_cao_ai_2026-12-01.md) mục 9.
+- Kiểm H4 trước (rẻ, ~30 phút L4): chấm ACT v2 ck 20k bóng s200 với `--n-action-steps 10` (và 5), so với 129.
 - Kiểm H3: xem replay ACT bóng "chưa kẹp" (Drive `vla/replays_gz`) và cách thầy kẹp bóng.
 - Viết lại script thăm dò offline (bước 3 mục 6).
 - Khoảng 24 file optimizer của ACT cũ (~17 GB) chưa dọn, chờ xác nhận không cần train tiếp các run đó.
