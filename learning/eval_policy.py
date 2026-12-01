@@ -113,6 +113,29 @@ def seed_everything(seed):
     torch.manual_seed(seed)
 
 
+def install_noise(members, mode, seed, offset=0):
+    """SmolVLA (flow matching) khởi đầu mỗi lần đoán action từ NHIỄU NGẪU NHIÊN, nên cùng một checkpoint chạy lại cùng seed vẫn ra ván khác
+    (và CPU / GPU ra nhiễu khác nhau dù torch.manual_seed giống nhau). Hệ quả: so hai checkpoint trên từng seed chỉ là so hai lần tung xúc xắc.
+    mode: "random" (như cũ), "fixed" (nhiễu lấy từ bộ sinh CPU gieo theo seed ván + offset -> CÙNG nhiễu cho mọi checkpoint và mọi thiết bị,
+    so cặp ít nhiễu hơn), "zero" (không nhiễu: action tất định, thường kém hơn lấy mẫu). ACT / Diffusion không có sample_noise nên bỏ qua."""
+    if mode == "random":
+        return
+    import torch
+    gen = torch.Generator(device="cpu")
+    gen.manual_seed((int(seed) * 7919 + 17 * int(offset)) % 2**31)
+
+    def fixed(shape, device):
+        return torch.randn(shape, generator=gen, dtype=torch.float32).to(device)
+
+    def zero(shape, device):
+        return torch.zeros(shape, dtype=torch.float32, device=device)
+
+    for policy, _pre, _post in members:
+        model = getattr(policy, "model", None)
+        if model is not None and hasattr(model, "sample_noise"):
+            model.sample_noise = fixed if mode == "fixed" else zero
+
+
 def code_version():
     """Commit git của code đang chạy (ghi vào file kết quả để truy nguyên); không có git thì None."""
     import subprocess
@@ -124,9 +147,10 @@ def code_version():
         return None
 
 
-def run_episode(seed, members, device, kind, size, task, max_steps, record=False):
+def run_episode(seed, members, device, kind, size, task, max_steps, record=False, noise="random", noise_offset=0):
     """Cho policy AI tự chạy một ván. members = [(mạng, pre, post), ...]. Trả (dict kết quả, ván replay hoặc None)."""
     seed_everything(seed)
+    install_noise(members, noise, seed, noise_offset)
     # Mạng được train với những đầu vào nào (camera nào, có toạ độ vật không) thì dựng đúng những đầu vào đó.
     cameras, env_state = camera_spec(members[0])
     env, options = sim_setup.make_env(seed, kind, size, images=bool(cameras))   # cùng cảnh với seed đó của policy viết tay
@@ -246,6 +270,10 @@ def main():
     parser.add_argument("--replay-per-group", type=int, default=15, help="số ván tối đa mỗi nhóm trong replay (file nhỏ, mở nhanh)")
     parser.add_argument("--name", default=None, help="tên policy hiện trên replay (mặc định: tên thư mục train)")
     parser.add_argument("--n-action-steps", type=int, default=None, help="ghi đè số action làm trước khi đoán lại (không cần train lại)")
+    parser.add_argument("--noise", choices=["random", "fixed", "zero"], default="random",
+                        help="nhiễu khởi đầu của SmolVLA: random (mặc định, như cũ), fixed (cùng nhiễu cho mọi checkpoint/thiết bị: so cặp), zero")
+    parser.add_argument("--repeats", type=int, default=1,
+                        help="chạy mỗi seed N lần với nhiễu khác nhau (cần --noise fixed); in xác suất đạt từng seed")
     parser.add_argument("--temporal-ensemble", type=float, default=None, help="vd 0.01: đoán mỗi bước, trung bình các lần đoán")
     parser.add_argument("--seeds", default=None,
                         help="'val' = bộ validation 2500-2999 (để CHỌN checkpoint), hoặc danh sách riêng vd 3000-3019; "
@@ -271,9 +299,11 @@ def main():
 
     # --- Chạy từng seed ---
     rows, episodes, per_group, t0 = [], [], {}, time.time()
-    for k, seed in enumerate(seeds):
+    runs = [(seed, rep) for seed in seeds for rep in range(max(1, args.repeats))]
+    for k, (seed, rep) in enumerate(runs):
         row, episode = run_episode(seed, members, args.device, args.kind, args.size, task, args.max_steps,
-                                   record=bool(args.replay))
+                                   record=bool(args.replay), noise=args.noise, noise_offset=rep)
+        row["rep"] = rep
         if episode is not None:                                  # chỉ giữ tối đa --replay-per-group ván mỗi nhóm (đỡ tốn RAM)
             group = label(row)
             per_group[group] = per_group.get(group, 0) + 1
@@ -281,19 +311,24 @@ def main():
                 episode = None
         rows.append(row)
         episodes.append(episode)
-        print(f"[{k + 1}/{len(seeds)}] seed {seed}: {'OK' if row['ok'] else 'HỎNG'}"
+        print(f"[{k + 1}/{len(runs)}] seed {seed}{f' lần {rep + 1}' if args.repeats > 1 else ''}: {'OK' if row['ok'] else 'HỎNG'}"
               f"{' (đã kẹp)' if row['grasped'] and not row['ok'] else ''} {row['steps']} bước | "
               f"thành công {sum(r['ok'] for r in rows)}/{len(rows)} | {time.time() - t0:.0f} s", flush=True)
 
     # --- Tổng kết và ghi file ---
     summary = summarize(rows)
+    if args.repeats > 1:                                         # xác suất đạt từng seed qua các lần chạy khác nhiễu
+        by_seed = {}
+        for r in rows:
+            by_seed.setdefault(r["seed"], []).append(int(r["ok"]))
+        summary["p_ok_per_seed"] = {str(sd): f"{sum(v)}/{len(v)}" for sd, v in by_seed.items()}
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         # "run": mọi thứ quyết định điểm ngoài trọng số, để không nhầm hai lần chấm khác cách (vd đoán lại sau 10 vs 50 action).
         run = {"seed_set": args.seeds or "eval774", "limit": args.limit, "n_seeds": len(seeds), "max_steps": args.max_steps,
                "n_action_steps": [m[0].config.n_action_steps for m in members],
-               "temporal_ensemble": args.temporal_ensemble, "torch_seeded_per_episode": True, "code": code_version(),
+               "temporal_ensemble": args.temporal_ensemble, "torch_seeded_per_episode": True, "noise": args.noise, "repeats": args.repeats, "code": code_version(),
                "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
         Path(args.out).write_text(json.dumps({"policy": args.policy if len(args.policy) > 1 else args.policy[0], "kind": args.kind,
                                               "size": args.size, "run": run, "summary": summary, "rows": rows},
