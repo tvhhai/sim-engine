@@ -65,7 +65,7 @@ def classify(f):
     return "khac"
 
 
-def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None):
+def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None, keep_trace=False):
     """Chạy một ván với step_fn(env, obs) -> action 7 số; trả dict đặc trưng. env.step cho từng bước."""
     env, options = sim_setup.make_env(seed, kind, size, "#e5484d", images=False)
     obs, info = env.reset(seed=seed, options=options)
@@ -79,11 +79,14 @@ def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None):
     bowl = np.asarray(env.get_bowl_pos(), float)
     n_close, closing, first_close, close_dev, push_before = 0, False, None, None, None
     min_xy, min_t, grasp_steps, max_lift, last_grasp, ball_off = 1e9, None, 0, 0.0, None, False
+    trace = []
     for t in range(max_steps):
         action = step_fn(env, obs, ctx)
         obs, _, _, truncated, info = env.step(action)
         ee, ball = np.asarray(info["ee_pos"], float), np.asarray(info["box_pos"], float)
         d_xy = float(np.linalg.norm(ee[:2] - ball[:2]))
+        if keep_trace:                                    # [lệnh kẹp, trạng thái kẹp, cách xy mm, cách z mm, hai hàm chạm vật?]
+            trace.append([round(float(action[5]), 3), round(float(obs["state"][5]), 3), round(d_xy * 1000, 1), round(float(ee[2] - ball[2]) * 1000, 1), int(bool(env._grasped))])
         if d_xy < min_xy:
             min_xy, min_t = d_xy, t + 1
         if env._grasped:
@@ -116,6 +119,8 @@ def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None):
         "end_to_bowl_m": round(float(np.linalg.norm(ball_end[:2] - bowl[:2])), 3),
         "ball_off_table": ball_off,
     }
+    if keep_trace:
+        row["trace"] = trace
     env.close()
     return row
 
@@ -154,6 +159,7 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="chỉ chạy N seed đầu (thử nhanh)")
     parser.add_argument("--max-steps", type=int, default=config.MAX_EPISODE_STEPS)
     parser.add_argument("--out", default=None)
+    parser.add_argument("--trace", action="store_true", help="lưu vết từng bước (lệnh kẹp, trạng thái kẹp, khoảng cách tay-vật, hai hàm chạm) vào từng dòng kết quả")
     args = parser.parse_args()
 
     if args.from_json:
@@ -205,7 +211,7 @@ def main():
         for k, seed in enumerate(seeds):
             if not args.teacher:
                 ev.seed_everything(seed)
-            row = trace_episode(seed, args.kind, args.size, step_fn, args.max_steps, reset_fn)
+            row = trace_episode(seed, args.kind, args.size, step_fn, args.max_steps, reset_fn, keep_trace=args.trace)
             row["category"] = "ok" if row["ok"] else classify(row)
             rows.append(row)
             print(f"[{k + 1}/{len(seeds)}] seed {seed}: {'OK' if row['ok'] else 'HỎNG ' + row['category']} | {row['steps']} bước | {time.time() - t0:.0f} s", flush=True)
