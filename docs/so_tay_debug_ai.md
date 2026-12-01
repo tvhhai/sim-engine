@@ -127,7 +127,7 @@ Dữ kiện (báo cáo mục 7): bóng hỏng đều mọi khoảng cách, chủ
 |---|---|---|
 | H1 Train chưa đủ | 17a: train thêm 20k bước, cùng dữ liệu | ~2 giờ L4 |
 | H2 Thiếu demo bóng | 17c: thêm 500 demo bóng, cùng lịch, so với 17a | ~2 giờ L4 (chạy song song 17a) |
-| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | So điểm khép kẹp của ACT với thầy trên cùng seed (`diag/h3_compare.py`) | Không tốn GPU. **Đã làm: ủng hộ một phần** (xem dưới, có đính chính) |
+| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | So điểm khép kẹp của ACT với thầy trên cùng seed (`diag/h3_radial.py`, hệ bán kính / tiếp tuyến) | Không tốn GPU. **Đã làm: ủng hộ một phần** (xem dưới, có đính chính) |
 | H4 Nhịp đoán lại (20 action) chưa hợp với bóng | Chấm cùng checkpoint với `--n-action-steps 10` trên s200 bóng | ~30 phút L4 |
 
 Thứ tự: kiểm rẻ trước (H3, H4), thí nghiệm có đối chứng (H1 so với H2) sau.
@@ -136,6 +136,7 @@ Thứ tự: kiểm rẻ trước (H3, H4), thí nghiệm có đối chứng (H1 
 
 - **Lỗi đã mắc:** lần đầu mình tính độ lệch theo hệ thế giới (x, y) và kết luận "ACT khép lệch ~2 cm theo −y, bằng một bán kính bóng". Kết luận đó **sai**: độ lệch xoay theo hướng nhìn từ trục khớp 1 nên trung vị theo trục thế giới là hệ quả của hệ toạ độ. Phải tính trong hệ **bán kính / tiếp tuyến** quanh trục khớp 1. Bài học: khi thấy "lệch cùng một chiều", kiểm lại hệ toạ độ trước khi tin; thử đổi hệ rồi xem hiện tượng còn không.
 - **Kết quả đã sửa** (số đầy đủ ở báo cáo mục 7.1): khép chính xác trong 10 mm so với mốc thầy thì đạt 78 %; lệch hơn 10 mm thì chỉ ~50 % và gần như phẳng tới 50 mm. Ván "kẹp được mà hỏng" sai **độ cao** (|dz| > 8 mm ở 51 % so với 23 % ở ván đạt). Không có lệch hệ thống một hướng.
+
 **Chẩn đoán từng ván (2026-12-01, báo cáo mục 7.2–7.3).** Chạy lại ACT trên mọi seed hỏng (340 bóng, 122 hộp) với vết từng bước. Kết quả chính: tay **tới đúng vật** (chỉ 1 % không tới gần), nhưng **lần khép đầu hụt** (hai hàm không chạm vật); ACT rồi mở–khép lặp ~10 lần ở những nơi ngày càng xa vật. Vì demo chỉ có ván thầy thành công, ACT chưa học hành vi phục hồi sau khi hụt.
 
 Hai điều học được về **cách debug**:
@@ -149,17 +150,6 @@ Hai điều học được về **cách debug**:
 1. **DAgger nhắm đúng thời điểm sau lần khép hụt đầu:** cho ACT lái, phát hiện lần khép đầu không có hai hàm chạm vật (hoặc vật chưa nhấc sau N bước), rồi thầy tiếp quản đúng lúc đó, chỉ ghi đoạn sửa. Khác DAgger vòng 1 (tiếp quản ở thời điểm ngẫu nhiên, không giúp). Chạy được trên máy cá nhân ở quy mô nhỏ để kiểm khả thi, nhưng ghi nhiều ván cần GPU để vẽ ảnh nhanh.
 2. **Nhìn kỹ vài ván hỏng bằng replay** để tách yếu tố ngoài vị trí (ví dụ seed 19: khép ở 19,9 mm mà hai hàm không chạm vật; bóng lăn hay khép sai lúc?).
 3. Sửa mốc "khép đúng" cho hộp trước khi đọc nhóm lỗi hộp (mốc hiện là của bóng).
-
----|---:|---|---:|---:|
-| ACT đạt | 17 | 3 / −8 / 1 | 10 mm | 24 % |
-| ACT chưa kẹp | 24 | 1,5 / **−17,5** / 1 | **20 mm** | **83 %** |
-| ACT kẹp được mà hỏng | 3 | 10 / −18 / 25 | 20 mm | 100 % |
-
-- **Thầy đạt 27/27 trên các seed ACT hỏng**: bài làm được, ACT chưa học được.
-- Khi ACT không kẹp được, lúc khép nó lệch thầy khoảng **2 cm theo −y, đúng một bán kính bóng** (bóng 4 cm); lệch độ cao dz gần 0 (1 mm). Tức lỗi là **canh vị trí ngang lúc khép**, không phải độ cao.
-- Lệch lớn ở cả ba vùng bán kính (r < 22 cm: 26 mm; 22–34: 18 mm; ≥ 34: 30 mm), nên không riêng vùng xa.
-- Giải thích hợp lý: bóng tròn không có mặt phẳng để hai hàm tự căn, nên dung sai chỉ cỡ vài mm đến một bán kính; hộp có mặt phẳng nên lệch 1–2 cm vẫn kẹp được.
-- **Chưa biết** vì sao lệch cùng chiều −y (hệ thế giới), và mẫu nhỏ (n = 44, chọn tầng theo kết quả, không đại diện cho 774 seed). Ba hướng kế tiếp, từ rẻ đến đắt: (a) xem vài replay ván "chưa kẹp" để thấy ACT dừng ở đâu so với thầy; (b) chấm lại ACT với ảnh camera cổ tay cao hơn độ phân giải hoặc thêm hàm mất mát trên vị trí hai hàm; (c) thêm demo có nhiễu vị trí ngang lúc tiếp cận (DART) chỉ cho bóng.
 
 ---
 
