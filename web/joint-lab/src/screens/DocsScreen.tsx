@@ -77,6 +77,39 @@ export default function DocsScreen() {
   }, [markdown, section]);
 
   const toc = useMemo(() => headings(markdown), [markdown]);
+  const [active, setActive] = useState("");
+  // Đánh dấu mục đang đọc: tiêu đề cuối cùng đã cuộn qua mép trên (dưới thanh chọn dính), và giữ mục đó trong tầm nhìn của mục lục
+  useEffect(() => {
+    if (!toc.length) return;
+    const scroller = document.querySelector(".studio-content") ?? window;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      let current = toc[0].id;
+      for (const h of toc) {
+        const el = document.getElementById(h.id);
+        if (el && el.getBoundingClientRect().top <= 140) current = h.id;
+      }
+      setActive(current);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [toc]);
+  useEffect(() => {
+    const link = document.querySelector<HTMLElement>(".docs-toc a.toc-active");
+    const viewport = link?.closest<HTMLElement>(".mantine-ScrollArea-viewport");
+    if (!link || !viewport) return;
+    const top = link.offsetTop, bottom = top + link.offsetHeight;
+    if (top < viewport.scrollTop) viewport.scrollTop = top - 8;
+    else if (bottom > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = bottom - viewport.clientHeight + 8;
+  }, [active]);
 
   async function openStudioLink(href: string) {
     const link = parseStudioLink(href);
@@ -217,7 +250,8 @@ export default function DocsScreen() {
                 <a
                   key={h.id}
                   href={`#/docs?doc=${name}&section=${h.id}`}
-                  className={h.depth === 3 ? "toc-sub" : undefined}
+                  className={[h.depth === 3 ? "toc-sub" : "", h.id === active ? "toc-active" : ""].filter(Boolean).join(" ") || undefined}
+                  aria-current={h.id === active ? "location" : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     route.navigate("docs", { doc: name, section: h.id }, true);

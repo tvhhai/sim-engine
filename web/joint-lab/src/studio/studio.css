@@ -604,6 +604,12 @@ html[data-mantine-color-scheme="light"] .runs-table th {
   background: var(--mantine-color-default-hover);
   color: var(--mantine-color-text);
 }
+.docs-toc a.toc-active {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--mantine-primary-color-filled);
+}
 .docs-toc a.toc-sub {
   padding-left: 20px;
 }
