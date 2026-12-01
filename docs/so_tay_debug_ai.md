@@ -127,15 +127,18 @@ Dữ kiện (báo cáo mục 7): bóng hỏng đều mọi khoảng cách, chủ
 |---|---|---|
 | H1 Train chưa đủ | 17a: train thêm 20k bước, cùng dữ liệu | ~2 giờ L4 |
 | H2 Thiếu demo bóng | 17c: thêm 500 demo bóng, cùng lịch, so với 17a | ~2 giờ L4 (chạy song song 17a) |
-| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | So điểm khép kẹp của ACT với thầy trên cùng seed (`diag/h3_compare.py`) | Không tốn GPU. **Đã làm: nghiêng ủng hộ**, xem dưới |
+| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | So điểm khép kẹp của ACT với thầy trên cùng seed (`diag/h3_compare.py`) | Không tốn GPU. **Đã làm: ủng hộ một phần** (xem dưới, có đính chính) |
 | H4 Nhịp đoán lại (20 action) chưa hợp với bóng | Chấm cùng checkpoint với `--n-action-steps 10` trên s200 bóng | ~30 phút L4 |
 
 Thứ tự: kiểm rẻ trước (H3, H4), thí nghiệm có đối chứng (H1 so với H2) sau.
 
-**Kết quả H3 (2026-12-01).** Cách làm: chạy thầy trên 44 seed bóng (24 seed ACT "chưa kẹp", 17 seed ACT đạt, 3 seed "kẹp được mà hỏng"), đo lệch đầu kẹp − bóng lúc lệnh kẹp đầu tiên bằng đúng công thức của `eval_policy`, rồi trừ cho lệch của ACT trên cùng seed. Bài học cách làm: lệch tuyệt đối `close_err_mm` **không** phân biệt đạt với hỏng (trung vị |xy| ~29 mm ở cả hai, vì có độ lệch cố định giữa điểm tham chiếu đầu kẹp và tâm hai hàm), chỉ **hiệu số với thầy cùng seed** mới có ý nghĩa.
+**Kết quả H3 (2026-12-01), đã sửa một lỗi phân tích của chính mình.** Cách làm: chạy thầy trên 44 seed bóng, đo lệch đầu kẹp − bóng lúc lệnh kẹp đầu tiên bằng đúng công thức của `eval_policy`, rồi so với ACT.
 
-| Nhóm (kết quả của ACT) | n | Lệch ACT − thầy: dx / dy / dz (mm, trung vị) | \|dxy\| trung vị | \|dxy\| > 15 mm |
-|---|---:|---|---:|---:|
+- **Lỗi đã mắc:** lần đầu mình tính độ lệch theo hệ thế giới (x, y) và kết luận "ACT khép lệch ~2 cm theo −y, bằng một bán kính bóng". Kết luận đó **sai**: độ lệch xoay theo hướng nhìn từ trục khớp 1 nên trung vị theo trục thế giới là hệ quả của hệ toạ độ. Phải tính trong hệ **bán kính / tiếp tuyến** quanh trục khớp 1. Bài học: khi thấy "lệch cùng một chiều", kiểm lại hệ toạ độ trước khi tin; thử đổi hệ rồi xem hiện tượng còn không.
+- **Kết quả đã sửa** (số đầy đủ ở báo cáo mục 7.1): khép chính xác trong 10 mm so với mốc thầy thì đạt 78 %; lệch hơn 10 mm thì chỉ ~50 % và gần như phẳng tới 50 mm. Ván "kẹp được mà hỏng" sai **độ cao** (|dz| > 8 mm ở 51 % so với 23 % ở ván đạt). Không có lệch hệ thống một hướng.
+- **Kết luận:** canh vị trí lúc khép là điều kiện cần, chưa đủ; còn lỗi sau khi kẹp (độ cao, giữ). Muốn biết sai ở đâu từng ván cần **vết quỹ đạo từng bước** (tay tới đâu, khép lúc nào, bóng có bị đẩy không), không đủ với một con số lúc khép. Mục 6 và `learning/diagnose_failures.py` làm việc này.
+
+---|---:|---|---:|---:|
 | ACT đạt | 17 | 3 / −8 / 1 | 10 mm | 24 % |
 | ACT chưa kẹp | 24 | 1,5 / **−17,5** / 1 | **20 mm** | **83 %** |
 | ACT kẹp được mà hỏng | 3 | 10 / −18 / 25 | 20 mm | 100 % |
