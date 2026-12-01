@@ -3,6 +3,8 @@
 Mở file này mỗi khi bí: đang ở đâu trên lộ trình, việc này làm ở thư mục nào, gặp lỗi thì vào đâu, khái niệm lạ thì tra từ khoá gì.
 Không cần đọc hết một lần. Mục 1 và 2 đọc trước, phần còn lại tra khi cần.
 
+Từ 2026-12-01: cách debug, đọc điểm có nhiễu, chọn lượng demo và kế hoạch chạy L4 ở [so_tay_debug_ai.md](so_tay_debug_ai.md).
+
 ## 1. Đích đến
 
 **Một mạng nơ-ron nhìn ảnh camera + góc khớp, tự quyết định cử động để gắp hộp / bóng 2-4 cm bỏ vào bát, đạt tỉ lệ thành công gần
