@@ -136,7 +136,19 @@ Thứ tự: kiểm rẻ trước (H3, H4), thí nghiệm có đối chứng (H1 
 
 - **Lỗi đã mắc:** lần đầu mình tính độ lệch theo hệ thế giới (x, y) và kết luận "ACT khép lệch ~2 cm theo −y, bằng một bán kính bóng". Kết luận đó **sai**: độ lệch xoay theo hướng nhìn từ trục khớp 1 nên trung vị theo trục thế giới là hệ quả của hệ toạ độ. Phải tính trong hệ **bán kính / tiếp tuyến** quanh trục khớp 1. Bài học: khi thấy "lệch cùng một chiều", kiểm lại hệ toạ độ trước khi tin; thử đổi hệ rồi xem hiện tượng còn không.
 - **Kết quả đã sửa** (số đầy đủ ở báo cáo mục 7.1): khép chính xác trong 10 mm so với mốc thầy thì đạt 78 %; lệch hơn 10 mm thì chỉ ~50 % và gần như phẳng tới 50 mm. Ván "kẹp được mà hỏng" sai **độ cao** (|dz| > 8 mm ở 51 % so với 23 % ở ván đạt). Không có lệch hệ thống một hướng.
-- **Kết luận:** canh vị trí lúc khép là điều kiện cần, chưa đủ; còn lỗi sau khi kẹp (độ cao, giữ). Muốn biết sai ở đâu từng ván cần **vết quỹ đạo từng bước** (tay tới đâu, khép lúc nào, bóng có bị đẩy không), không đủ với một con số lúc khép. Mục 6 và `learning/diagnose_failures.py` làm việc này.
+**Chẩn đoán từng ván (2026-12-01, báo cáo mục 7.2–7.3).** Chạy lại ACT trên mọi seed hỏng (340 bóng, 122 hộp) với vết từng bước. Kết quả chính: tay **tới đúng vật** (chỉ 1 % không tới gần), nhưng **lần khép đầu hụt** (hai hàm không chạm vật); ACT rồi mở–khép lặp ~10 lần ở những nơi ngày càng xa vật. Vì demo chỉ có ván thầy thành công, ACT chưa học hành vi phục hồi sau khi hụt.
+
+Hai điều học được về **cách debug**:
+
+- **Giả thuyết hay có thể sai khi nhìn dữ liệu thô.** Mình đã đề xuất "lọc lệnh kẹp vì nó dao động quanh ngưỡng 0"; vết từng bước cho thấy lệnh bão hoà ±1, các lần mở–khép là quyết định thật. Ghi vết 8 ván chỉ tốn vài phút trên CPU và bác được một thí nghiệm mà mình định chạy trên GPU. **Nhìn vết trước, thí nghiệm sau.**
+- **Nhóm lỗi do luật đặt là gợi ý, không phải nguyên nhân.** Nhóm "khép lệch ngang" chiếm 31 % lỗi bóng nhưng 71 % ván đạt cũng vượt ngưỡng của nhóm đó. Kiểm một nhóm lỗi bằng cách hỏi: ván đạt có đặc điểm đó không?
+- **Ván hỏng không tái hiện 100 %:** 16,5 % ván bóng và 46 % ván hộp từng hỏng lại đạt khi chạy lại (GPU không tất định; CPU cho kết quả khác GPU). Dùng vết để thấy hành vi, không để kết luận về seed cụ thể.
+
+**Hướng tiếp (đã bỏ giả thuyết lọc lệnh kẹp):**
+
+1. **DAgger nhắm đúng thời điểm sau lần khép hụt đầu:** cho ACT lái, phát hiện lần khép đầu không có hai hàm chạm vật (hoặc vật chưa nhấc sau N bước), rồi thầy tiếp quản đúng lúc đó, chỉ ghi đoạn sửa. Khác DAgger vòng 1 (tiếp quản ở thời điểm ngẫu nhiên, không giúp). Chạy được trên máy cá nhân ở quy mô nhỏ để kiểm khả thi, nhưng ghi nhiều ván cần GPU để vẽ ảnh nhanh.
+2. **Nhìn kỹ vài ván hỏng bằng replay** để tách yếu tố ngoài vị trí (ví dụ seed 19: khép ở 19,9 mm mà hai hàm không chạm vật; bóng lăn hay khép sai lúc?).
+3. Sửa mốc "khép đúng" cho hộp trước khi đọc nhóm lỗi hộp (mốc hiện là của bóng).
 
 ---|---:|---|---:|---:|
 | ACT đạt | 17 | 3 / −8 / 1 | 10 mm | 24 % |
@@ -229,6 +241,6 @@ Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của
 ## 9. Việc còn mở
 
 - Kiểm H4 chiều ngược (`--n-action-steps` 30 và 50, ~12 phút mỗi lượt trên T4), so với 129.
-- H3 hướng (a): xem vài replay ACT bóng "chưa kẹp" (Drive `vla/replays_gz`) cạnh ván thầy cùng seed để thấy ACT dừng lệch ở pha nào.
+- Dựng DAgger "sau lần khép hụt đầu" (xem mục 5) và chạy thử quy mô nhỏ; nhìn replay vài ván hỏng (seed 19, 23).
 - Viết lại script thăm dò offline (bước 3 mục 6).
 - Khoảng 24 file optimizer của ACT cũ (~17 GB) chưa dọn, chờ xác nhận không cần train tiếp các run đó.
