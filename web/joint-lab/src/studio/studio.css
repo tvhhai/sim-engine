@@ -568,11 +568,13 @@ html[data-mantine-color-scheme="light"] .runs-table th {
 /* ---- Hướng dẫn (docs/*.md) ---- */
 .docs-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 240px;
   gap: 32px;
   align-items: start;
 }
 .docs-toc {
+  grid-column: 2;
+  grid-row: 1;
   position: sticky;
   top: 12px;
   font-size: 13px;
@@ -593,6 +595,8 @@ html[data-mantine-color-scheme="light"] .runs-table th {
   padding-left: 20px;
 }
 .docs-body {
+  grid-column: 1;
+  grid-row: 1;
   max-width: 880px;
 }
 .docs-body h2,
@@ -628,6 +632,11 @@ html[data-mantine-color-scheme="light"] .runs-table th {
 @media (max-width: 900px) {
   .docs-layout {
     grid-template-columns: 1fr;
+  }
+  .docs-toc,
+  .docs-body {
+    grid-column: 1;
+    grid-row: auto;
   }
   .docs-toc {
     position: static;
