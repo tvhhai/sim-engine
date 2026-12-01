@@ -190,6 +190,7 @@ Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của
 2. **Thêm 500 demo bóng không giúp** (132 so với 136, chênh −4 là nhiễu). Hộp tụt nhẹ ở cả hai (177 và 173 so với 180); chưa đủ để kết luận quên hộp.
 3. Rơi vào dòng "Cả hai ≈ mốc" của bảng quyết định: **nút thắt không phải số lượng** demo hay số bước train. Hướng tiếp: kiểm H3 (cách kẹp bóng, xem replay) và H4 (`--n-action-steps 10`), không ghi thêm demo bóng.
 4. Ck 10k thấp ở cả hai nhánh (107, 115) do lr khởi động lại; ck cuối của lịch cosine mới đáng so.
+6. **H4 (nhịp đoán lại) bị bác theo chiều giảm:** chấm ACT v2 ck 20k bóng s200 với `--n-action-steps` 20 (mặc định) / 10 / 5 = **129 / 92 / 62**. Nhìn ảnh thường hơn làm tệ đi rõ (−37 và −67 ván, xa ngoài nhiễu). Chưa thử chiều ngược (30–50), vì ACT chuỗi cũ từng tốt nhất ở 50 (xem báo cáo mục 4.1).
 5. Chi phí thực tế: khoảng 3 giờ máy chạy (~7 đơn vị), thấp hơn ước tính 8–10.
 
 ---
@@ -210,7 +211,7 @@ Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của
 
 ## 9. Việc còn mở
 
-- Kiểm H4 trước (rẻ, ~30 phút L4): chấm ACT v2 ck 20k bóng s200 với `--n-action-steps 10` (và 5), so với 129.
+- Kiểm H4 chiều ngược (`--n-action-steps` 30 và 50, ~12 phút mỗi lượt trên T4), so với 129.
 - Kiểm H3: xem replay ACT bóng "chưa kẹp" (Drive `vla/replays_gz`) và cách thầy kẹp bóng.
 - Viết lại script thăm dò offline (bước 3 mục 6).
 - Khoảng 24 file optimizer của ACT cũ (~17 GB) chưa dọn, chờ xác nhận không cần train tiếp các run đó.
