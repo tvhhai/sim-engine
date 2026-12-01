@@ -16,6 +16,11 @@ DAgger gốc hỏi thầy MỖI bước, nhưng vẫn để AI lái. Thầy củ
 Không tách nhánh khi AI đang kẹp vật (thầy mới reset sẽ mở kẹp làm rơi vật): chờ tới khi không kẹp nữa, quá 60 bước thì bỏ ván.
 Ván AI tự thành công trước t_b thì không có gì để sửa: bỏ (vẫn đếm để biết AI đang giỏi cỡ nào).
 
+--takeover after-miss (2026-12-01): thay vì tách nhánh ở bước ngẫu nhiên, thầy tiếp quản NGAY SAU LẦN KHÉP HỤT ĐẦU TIÊN: AI ra lệnh khép lần đầu, sau
+--miss-wait bước mà hai hàm chưa lần nào cùng chạm vật thì thầy cầm lái từ đúng tư thế đó. Lý do: vết từng bước của ACT bóng (báo cáo mục 7.3)
+cho thấy AI tới đúng chỗ nhưng khép hụt, rồi mở-khép lặp ở nơi ngày càng xa vật; demo chỉ có ván thành công nên AI chưa học "vừa hụt thì làm gì".
+Ván AI tự kẹp được (có hai hàm chạm vật) thì không phải "hụt": bỏ ("no_miss"); AI không bao giờ khép tới hết giờ cũng "no_miss".
+
 Kết quả là một dataset LeRobot RIÊNG. Gộp với dataset gốc bằng learning/merge_datasets.py rồi train tiếp
 (learning/configs/act_finetune.yaml). Có thể lặp nhiều vòng: train -> dagger -> gộp -> train ... (notebook Colab mục 6).
 """
@@ -63,9 +68,11 @@ def make_teacher(env):
     return teacher
 
 
-def run_episode(seed, members, device, kind, size, task, t_branch):
+def run_episode(seed, members, device, kind, size, task, t_branch, trigger="random", miss_wait=25, record=True):
     """Một ván DAgger. members = [(mạng, pre, post), ...]: một mạng, hoặc nhiều checkpoint lái chung (trung bình action, xem
-    eval_policy.act). Trả (kết quả: "ai_ok" / "no_branch" / "teacher_ok" / "teacher_fail", số bước AI đã lái, danh sách khung)."""
+    eval_policy.act). Trả (kết quả: "ai_ok" / "no_branch" / "no_miss" / "teacher_ok" / "teacher_slow" / "teacher_fail", số bước AI đã lái, danh sách khung).
+    trigger "random": tách nhánh ở bước t_branch. trigger "after-miss": tách nhánh sau lần khép hụt đầu (xem docstring đầu file).
+    record=False: không dựng ảnh cho đoạn thầy (khung = None, chỉ để đếm): dùng khi chỉ muốn thăm dò tỉ lệ, rẻ hơn nhiều trên CPU."""
     seed_everything(seed)                                        # mạng lái có nhiễu (SmolVLA / Diffusion): cố định theo seed
     cameras, env_state = camera_spec(members[0])
     env, options = sim_setup.make_env(seed, kind, size, images=bool(cameras))
@@ -73,16 +80,30 @@ def run_episode(seed, members, device, kind, size, task, t_branch):
     for policy, pre, post in members:
         policy.reset(); pre.reset(); post.reset()
     try:
-        # 1) AI lái tới t_b (kéo dài thêm tối đa GRASP_WAIT_MAX bước nếu lúc đó đang kẹp vật)
-        t = 0
-        while t < t_branch or env._grasped:
-            if t >= t_branch + GRASP_WAIT_MAX or t >= config.MAX_EPISODE_STEPS:
-                return "no_branch", t, []
+        # 1) AI lái tới t_b (kéo dài thêm tối đa GRASP_WAIT_MAX bước nếu lúc đó đang kẹp vật), hoặc tới lần khép hụt đầu (after-miss)
+        t, first_close, ever_grasped = 0, None, False
+        while True:
+            if trigger == "after-miss":
+                if first_close is not None and t >= first_close + miss_wait:
+                    if ever_grasped or env._grasped:
+                        return "no_miss", t, []                  # hai hàm đã chạm vật: không phải khép hụt
+                    break                                        # khép hụt: thầy tiếp quản
+                if t >= config.MAX_EPISODE_STEPS:
+                    return "no_miss", t, []
+            else:
+                if not (t < t_branch or env._grasped):
+                    break
+                if t >= t_branch + GRASP_WAIT_MAX or t >= config.MAX_EPISODE_STEPS:
+                    return "no_branch", t, []
             frame = sim_setup.to_frame(env, obs, np.zeros(7), task, cameras, env_state)
             observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
             action = act(members, observation, device, task)
-            obs, _, _, _, info = env.step(sim_setup.to_env_action(action.cpu().numpy()))
+            env_action = sim_setup.to_env_action(action.cpu().numpy())
+            obs, _, _, _, info = env.step(env_action)
             t += 1
+            ever_grasped = ever_grasped or bool(env._grasped)
+            if first_close is None and env_action[5] < 0:
+                first_close = t
             if info.get("success"):
                 return "ai_ok", t, []
         # 2) thầy tiếp quản, có đủ MAX_EPISODE_STEPS bước của riêng mình
@@ -93,7 +114,7 @@ def run_episode(seed, members, device, kind, size, task, t_branch):
             with contextlib.redirect_stdout(io.StringIO()):       # thầy in nhiều dòng debug
                 action = teacher.select_action({"state": obs["state"], "images": {}, "task": task})
             # 3) ghi (quan sát TRƯỚC khi làm, lệnh thầy) như record_dataset
-            frames.append(sim_setup.to_frame(env, obs, action, task, cameras, env_state))
+            frames.append(sim_setup.to_frame(env, obs, action, task, cameras, env_state) if record else None)
             obs, _, _, truncated, info = env.step(action)
             if truncated or teacher._phase > 10:
                 break
@@ -120,6 +141,9 @@ def main():
                         help="bước nhảy seed: chạy song song K phần thì phần k dùng --seed-start S+k --seed-step K, các phần không bao giờ trùng seed (dải liền nhau thì phần có ván hỏng lấn sang dải phần sau)")
     parser.add_argument("--branch-min", type=int, default=15, help="AI lái ít nhất chừng này bước rồi thầy mới tiếp quản")
     parser.add_argument("--branch-max", type=int, default=250)
+    parser.add_argument("--takeover", choices=["random", "after-miss"], default="random",
+                        help="random: thầy tiếp quản ở bước ngẫu nhiên (như cũ); after-miss: ngay sau lần khép hụt đầu của AI")
+    parser.add_argument("--miss-wait", type=int, default=25, help="after-miss: chờ chừng này bước sau lệnh khép đầu mà hai hàm chưa chạm vật thì coi là hụt")
     parser.add_argument("--root", required=True, help="thư mục dataset mới (chưa tồn tại)")
     parser.add_argument("--repo-id", default="local/so101_dagger")
     parser.add_argument("--device", default="cuda")
@@ -137,7 +161,7 @@ def main():
     try:
         while len(log["kept"]) < args.episodes:
             t_branch = int(rng.integers(args.branch_min, args.branch_max + 1))
-            result, t_ai, frames = run_episode(seed, members, args.device, args.kind, args.size, task, t_branch)
+            result, t_ai, frames = run_episode(seed, members, args.device, args.kind, args.size, task, t_branch, args.takeover, args.miss_wait)
             if result == "teacher_ok":
                 for frame in frames:
                     ds.add_frame(frame)
@@ -145,9 +169,9 @@ def main():
                 log["kept"].append({"seed": seed, "ai_steps": t_ai, "frames": len(frames)})
             else:
                 log["skipped"].append({"seed": seed, "result": result, "ai_steps": t_ai})
-            n = {k: sum(1 for s in log["skipped"] if s["result"] == k) for k in ("ai_ok", "no_branch", "teacher_fail", "teacher_slow")}
+            n = {k: sum(1 for s in log["skipped"] if s["result"] == k) for k in ("ai_ok", "no_branch", "no_miss", "teacher_fail", "teacher_slow")}
             print(f"seed {seed}: {result} (AI lái {t_ai} bước, thầy {len(frames)} khung) | đã ghi {len(log['kept'])}/{args.episodes}, "
-                  f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
+                  f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, không hụt {n['no_miss']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
                   f"{n['teacher_slow']}, {time.time() - t0:.0f} s",
                   flush=True)
             seed += args.seed_step
