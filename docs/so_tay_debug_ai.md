@@ -127,10 +127,24 @@ Dữ kiện (báo cáo mục 7): bóng hỏng đều mọi khoảng cách, chủ
 |---|---|---|
 | H1 Train chưa đủ | 17a: train thêm 20k bước, cùng dữ liệu | ~2 giờ L4 |
 | H2 Thiếu demo bóng | 17c: thêm 500 demo bóng, cùng lịch, so với 17a | ~2 giờ L4 (chạy song song 17a) |
-| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | Xem replay ACT ván bóng "chưa kẹp" và cách thầy kẹp bóng (`ScriptedSphere*` trong `scripted_minjerk.py`) | Không tốn GPU |
+| H3 Kẹp bóng khó bắt chước (bóng lăn khi chạm, thầy có cách kẹp riêng cho bóng) | So điểm khép kẹp của ACT với thầy trên cùng seed (`diag/h3_compare.py`) | Không tốn GPU. **Đã làm: nghiêng ủng hộ**, xem dưới |
 | H4 Nhịp đoán lại (20 action) chưa hợp với bóng | Chấm cùng checkpoint với `--n-action-steps 10` trên s200 bóng | ~30 phút L4 |
 
 Thứ tự: kiểm rẻ trước (H3, H4), thí nghiệm có đối chứng (H1 so với H2) sau.
+
+**Kết quả H3 (2026-12-01).** Cách làm: chạy thầy trên 44 seed bóng (24 seed ACT "chưa kẹp", 17 seed ACT đạt, 3 seed "kẹp được mà hỏng"), đo lệch đầu kẹp − bóng lúc lệnh kẹp đầu tiên bằng đúng công thức của `eval_policy`, rồi trừ cho lệch của ACT trên cùng seed. Bài học cách làm: lệch tuyệt đối `close_err_mm` **không** phân biệt đạt với hỏng (trung vị |xy| ~29 mm ở cả hai, vì có độ lệch cố định giữa điểm tham chiếu đầu kẹp và tâm hai hàm), chỉ **hiệu số với thầy cùng seed** mới có ý nghĩa.
+
+| Nhóm (kết quả của ACT) | n | Lệch ACT − thầy: dx / dy / dz (mm, trung vị) | \|dxy\| trung vị | \|dxy\| > 15 mm |
+|---|---:|---|---:|---:|
+| ACT đạt | 17 | 3 / −8 / 1 | 10 mm | 24 % |
+| ACT chưa kẹp | 24 | 1,5 / **−17,5** / 1 | **20 mm** | **83 %** |
+| ACT kẹp được mà hỏng | 3 | 10 / −18 / 25 | 20 mm | 100 % |
+
+- **Thầy đạt 27/27 trên các seed ACT hỏng**: bài làm được, ACT chưa học được.
+- Khi ACT không kẹp được, lúc khép nó lệch thầy khoảng **2 cm theo −y, đúng một bán kính bóng** (bóng 4 cm); lệch độ cao dz gần 0 (1 mm). Tức lỗi là **canh vị trí ngang lúc khép**, không phải độ cao.
+- Lệch lớn ở cả ba vùng bán kính (r < 22 cm: 26 mm; 22–34: 18 mm; ≥ 34: 30 mm), nên không riêng vùng xa.
+- Giải thích hợp lý: bóng tròn không có mặt phẳng để hai hàm tự căn, nên dung sai chỉ cỡ vài mm đến một bán kính; hộp có mặt phẳng nên lệch 1–2 cm vẫn kẹp được.
+- **Chưa biết** vì sao lệch cùng chiều −y (hệ thế giới), và mẫu nhỏ (n = 44, chọn tầng theo kết quả, không đại diện cho 774 seed). Ba hướng kế tiếp, từ rẻ đến đắt: (a) xem vài replay ván "chưa kẹp" để thấy ACT dừng ở đâu so với thầy; (b) chấm lại ACT với ảnh camera cổ tay cao hơn độ phân giải hoặc thêm hàm mất mát trên vị trí hai hàm; (c) thêm demo có nhiễu vị trí ngang lúc tiếp cận (DART) chỉ cho bóng.
 
 ---
 
@@ -212,6 +226,6 @@ Tiêu chí dừng để không đốt tiền: ở mốc 10k mà bóng s200 của
 ## 9. Việc còn mở
 
 - Kiểm H4 chiều ngược (`--n-action-steps` 30 và 50, ~12 phút mỗi lượt trên T4), so với 129.
-- Kiểm H3: xem replay ACT bóng "chưa kẹp" (Drive `vla/replays_gz`) và cách thầy kẹp bóng.
+- H3 hướng (a): xem vài replay ACT bóng "chưa kẹp" (Drive `vla/replays_gz`) cạnh ván thầy cùng seed để thấy ACT dừng lệch ở pha nào.
 - Viết lại script thăm dò offline (bước 3 mục 6).
 - Khoảng 24 file optimizer của ACT cũ (~17 GB) chưa dọn, chờ xác nhận không cần train tiếp các run đó.
