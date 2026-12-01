@@ -88,4 +88,3 @@ Chạy song song nhiều phần ghi demo / DAgger: phần k dùng `--seed-start 
 - Sau một đợt sửa mã, trước khi dùng Graphify lại: chạy tools/update_graph.ps1 từ sim-engine (hoặc sim-engine/tools/update_graph.ps1 từ VLA). Chỉ AST cục bộ, không LLM; graph không tự cập nhật nền.
 - Codex: $graphify, skill .codex/skills/graphify/SKILL.md. Claude: /graphify, skill .claude/skills/graphify/SKILL.md. Chỉ đọc skill khi cần workflow Graphify, không cho mọi câu hỏi code.
 - graphify-out/ là cache không commit. Chưa lập chỉ mục ngữ nghĩa docs/PDF/ảnh. Không tự bật semantic extraction dùng API.
-- Chi tiết và lệnh dựng lại: docs/code_navigation.md trong sim-engine.
