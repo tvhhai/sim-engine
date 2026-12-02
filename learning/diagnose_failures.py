@@ -80,11 +80,13 @@ def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None, keep_trac
     n_close, closing, first_close, close_dev, push_before = 0, False, None, None, None
     min_xy, min_t, grasp_steps, max_lift, last_grasp, ball_off = 1e9, None, 0, 0.0, None, False
     trace = []
+    ball_hist = []                                          # vị trí x, y của vật sau mỗi bước (đo vật dời SAU lệnh khép đầu)
     for t in range(max_steps):
         action = step_fn(env, obs, ctx)
         obs, _, _, truncated, info = env.step(action)
         ee, ball = np.asarray(info["ee_pos"], float), np.asarray(info["box_pos"], float)
         d_xy = float(np.linalg.norm(ee[:2] - ball[:2]))
+        ball_hist.append(ball[:2].copy())
         if keep_trace:                                    # [lệnh kẹp, trạng thái kẹp, cách xy mm, cách z mm, hai hàm chạm vật?]
             trace.append([round(float(action[5]), 3), round(float(obs["state"][5]), 3), round(d_xy * 1000, 1), round(float(ee[2] - ball[2]) * 1000, 1), int(bool(env._grasped))])
         if d_xy < min_xy:
@@ -107,6 +109,12 @@ def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None, keep_trac
         if info.get("success") or truncated:
             break
     ball_end = np.asarray(info["box_pos"], float)
+    push_after = {}
+    if first_close is not None and first_close >= 2:       # vật dời so với ngay TRƯỚC bước ra lệnh khép: 10 và 30 bước sau (lớn nhất trong 30 bước)
+        b0 = ball_hist[first_close - 2]
+        for n in (10, 30):
+            seg = ball_hist[first_close - 1:first_close - 1 + n]
+            push_after[n] = round(float(max(np.linalg.norm(x - b0) for x in seg) * 1000), 1) if seg else None
     ok = bool(info.get("success"))
     row = {
         "seed": seed, "ok": ok, "steps": t + 1, "r": round(r, 3), "grasped": grasp_steps > 0,
@@ -114,6 +122,7 @@ def trace_episode(seed, kind, size, step_fn, max_steps, reset_fn=None, keep_trac
         "n_close": n_close, "first_close_step": first_close,
         "close_dev": None if close_dev is None else [round(x, 1) for x in close_dev],     # lệch so với mốc thầy (hướng kính, tiếp tuyến, z) mm
         "push_before_close_mm": None if push_before is None else round(push_before, 1),
+        "push_after_close10_mm": push_after.get(10), "push_after_close30_mm": push_after.get(30),   # vật dời lớn nhất 10 / 30 bước sau lệnh khép đầu
         "min_xy_dist_mm": round(min_xy * 1000, 1), "min_xy_step": min_t,
         "end_xy": [round(float(x), 3) for x in ball_end[:2]],
         "end_to_bowl_m": round(float(np.linalg.norm(ball_end[:2] - bowl[:2])), 3),
