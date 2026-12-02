@@ -21,6 +21,10 @@ Ván AI tự thành công trước t_b thì không có gì để sửa: bỏ (v�
 cho thấy AI tới đúng chỗ nhưng khép hụt, rồi mở-khép lặp ở nơi ngày càng xa vật; demo chỉ có ván thành công nên AI chưa học "vừa hụt thì làm gì".
 Ván AI tự kẹp được (có hai hàm chạm vật) thì không phải "hụt": bỏ ("no_miss"); AI không bao giờ khép tới hết giờ cũng "no_miss".
 
+--takeover before-close (2026-12-02): thầy tiếp quản NGAY TRƯỚC lệnh khép đầu của AI (lệnh khép đó không được áp dụng). Khác after-miss: phủ cả ván mà AI chạm thoáng
+rồi không nâng được (after-miss bỏ các ván hai hàm từng chạm vật), và là đúng lúc thầy dạy "khép thế nào, nhấc thế nào". Cùng cơ chế với
+eval_policy --teacher-before-close (báo cáo mục 7.9).
+
 Kết quả là một dataset LeRobot RIÊNG. Gộp với dataset gốc bằng learning/merge_datasets.py rồi train tiếp
 (learning/configs/act_finetune.yaml). Có thể lặp nhiều vòng: train -> dagger -> gộp -> train ... (notebook Colab mục 6).
 """
@@ -83,7 +87,10 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
         # 1) AI lái tới t_b (kéo dài thêm tối đa GRASP_WAIT_MAX bước nếu lúc đó đang kẹp vật), hoặc tới lần khép hụt đầu (after-miss)
         t, first_close, ever_grasped = 0, None, False
         while True:
-            if trigger == "after-miss":
+            if trigger == "before-close":
+                if t >= config.MAX_EPISODE_STEPS:
+                    return "no_close", t, []                     # AI không bao giờ ra lệnh khép: không có chỗ để tiếp quản
+            elif trigger == "after-miss":
                 if first_close is not None and t >= first_close + miss_wait:
                     if ever_grasped or env._grasped:
                         return "no_miss", t, []                  # hai hàm đã chạm vật: không phải khép hụt
@@ -99,6 +106,8 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
             observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
             action = act(members, observation, device, task)
             env_action = sim_setup.to_env_action(action.cpu().numpy())
+            if trigger == "before-close" and env_action[5] < 0:
+                break                                            # thầy tiếp quản NGAY TRƯỚC lệnh khép đầu của AI (lệnh đó không được áp dụng)
             obs, _, _, _, info = env.step(env_action)
             t += 1
             ever_grasped = ever_grasped or bool(env._grasped)
@@ -141,8 +150,9 @@ def main():
                         help="bước nhảy seed: chạy song song K phần thì phần k dùng --seed-start S+k --seed-step K, các phần không bao giờ trùng seed (dải liền nhau thì phần có ván hỏng lấn sang dải phần sau)")
     parser.add_argument("--branch-min", type=int, default=15, help="AI lái ít nhất chừng này bước rồi thầy mới tiếp quản")
     parser.add_argument("--branch-max", type=int, default=250)
-    parser.add_argument("--takeover", choices=["random", "after-miss"], default="random",
-                        help="random: thầy tiếp quản ở bước ngẫu nhiên (như cũ); after-miss: ngay sau lần khép hụt đầu của AI")
+    parser.add_argument("--takeover", choices=["random", "after-miss", "before-close"], default="random",
+                        help="random: thầy tiếp quản ở bước ngẫu nhiên (như cũ); after-miss: ngay sau lần khép hụt đầu của AI; "
+                             "before-close: ngay trước lệnh khép đầu của AI (phủ cả ca chạm thoáng mà after-miss bỏ), như eval_policy --teacher-before-close")
     parser.add_argument("--miss-wait", type=int, default=25, help="after-miss: chờ chừng này bước sau lệnh khép đầu mà hai hàm chưa chạm vật thì coi là hụt")
     parser.add_argument("--root", required=True, help="thư mục dataset mới (chưa tồn tại)")
     parser.add_argument("--repo-id", default="local/so101_dagger")
@@ -169,9 +179,9 @@ def main():
                 log["kept"].append({"seed": seed, "ai_steps": t_ai, "frames": len(frames)})
             else:
                 log["skipped"].append({"seed": seed, "result": result, "ai_steps": t_ai})
-            n = {k: sum(1 for s in log["skipped"] if s["result"] == k) for k in ("ai_ok", "no_branch", "no_miss", "teacher_fail", "teacher_slow")}
+            n = {k: sum(1 for s in log["skipped"] if s["result"] == k) for k in ("ai_ok", "no_branch", "no_miss", "no_close", "teacher_fail", "teacher_slow")}
             print(f"seed {seed}: {result} (AI lái {t_ai} bước, thầy {len(frames)} khung) | đã ghi {len(log['kept'])}/{args.episodes}, "
-                  f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, không hụt {n['no_miss']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
+                  f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, không hụt {n['no_miss']}, không khép {n['no_close']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
                   f"{n['teacher_slow']}, {time.time() - t0:.0f} s",
                   flush=True)
             seed += args.seed_step
