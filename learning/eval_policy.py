@@ -147,7 +147,8 @@ def code_version():
         return None
 
 
-def run_episode(seed, members, device, kind, size, task, max_steps, record=False, noise="random", noise_offset=0):
+def run_episode(seed, members, device, kind, size, task, max_steps, record=False, noise="random", noise_offset=0,
+                teacher_before_close=False):
     """Cho policy AI tự chạy một ván. members = [(mạng, pre, post), ...]. Trả (dict kết quả, ván replay hoặc None)."""
     seed_everything(seed)
     install_noise(members, noise, seed, noise_offset)
@@ -167,14 +168,22 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
     # Phân biệt "chạm thoáng" với "nhấc được rồi rơi": số bước hai hàm cùng chạm vật, độ cao nhấc lớn nhất khi đang kẹp, bước cuối còn kẹp.
     z0 = float(info["box_pos"][2])
     grasp_steps, max_lift, last_grasp = 0, 0.0, None
+    teacher, takeover_step = None, None
     for t in range(max_steps):
         # 1) Đổi quan sát của env sang định dạng LeRobot (giống hệt lúc ghi dataset), bỏ trường "action" và "task".
-        frame = sim_setup.to_frame(env, obs, np.zeros(7), task, cameras, env_state)
-        observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
+        if teacher is None:
+            frame = sim_setup.to_frame(env, obs, np.zeros(7), task, cameras, env_state)
+            observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
         # 2) Mạng ra lệnh. predict_action làm gọn: chuẩn hoá (pre) -> mạng -> đổi về thang thật (post).
         #    Thực tế mạng chỉ chạy thật sự mỗi n_action_steps bước; các bước giữa lấy action kế tiếp trong hàng đợi.
-        action = act(members, observation, device, task)
-        env_action = sim_setup.to_env_action(action.cpu().numpy())   # 6 số -> 7 số env nhận
+            action = act(members, observation, device, task)
+            env_action = sim_setup.to_env_action(action.cpu().numpy())   # 6 số -> 7 số env nhận
+            if teacher_before_close and env_action[5] < 0:
+                from .dagger import make_teacher
+                teacher = make_teacher(env)
+                takeover_step = t + 1
+        if teacher is not None:
+            env_action = teacher.select_action({"state": obs["state"], "images": {}, "task": task})
         # 3) Mô phỏng làm lệnh đó và trả quan sát mới. Vòng lặp quay lại bước 1 với quan sát mới (vòng kín).
         obs, _, terminated, truncated, info = env.step(env_action)
         grasped = grasped or bool(env._grasped)                  # đã từng kẹp được vật (hai hàm cùng chạm) lúc nào chưa
@@ -199,10 +208,14 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
            "max_lift_mm": round(max_lift * 1000),                          # vật lên cao nhất bao nhiêu (mm) khi đang kẹp
            "last_grasp_step": last_grasp}                                  # bước cuối còn kẹp (rơi / thả lúc nào)
     episode = None
+    if teacher_before_close:
+        row["takeover_step"] = takeover_step
     if rec:
         from ..tools.make_replay import bowl_geom_list
         episode = {"seed": seed, "bowl": [round(float(v), 4) for v in env.get_bowl_pos()], "bowl_geoms": bowl_geom_list(env),
                    "success": row["ok"], "steps": len(frames) - 1, "frames": frames}
+        if teacher_before_close:
+            episode["takeover_step"] = takeover_step
     env.close()
     return row, episode
 
@@ -228,6 +241,8 @@ def write_replay(name, policy_name, kind, size, rows, episodes):
             continue
         group = label(row)
         tags = [f"AI: {policy_name}", group, f"vật cách trục khớp 1 {row['r'] * 100:.0f} cm", f"{row['steps']} bước"]
+        if row.get("takeover_step") is not None:
+            tags.append(f"Thầy tiếp quản ở bước {row['takeover_step']}")
         ep.update(name=f"seed {row['seed']} · {policy_name} · {'OK' if row['ok'] else 'FAIL'}", group=group, tags=tags)
         keep.append(ep)
     # Phần "scene" của replay (bàn, cánh tay, camera, vùng gắp) lấy từ một env bất kỳ cùng loại vật.
@@ -265,6 +280,8 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="chỉ chạy N seed (cách đều) của bộ 774 seed")
     parser.add_argument("--max-steps", type=int, default=config.MAX_EPISODE_STEPS)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--teacher-before-close", action="store_true",
+                        help="thầy tiếp quản ngay trước khi áp dụng lệnh khép đầu của AI")
     parser.add_argument("--out", default=None, help="file JSON kết quả từng seed")
     parser.add_argument("--replay", default=None, help="tên replay ghi vào results/replays/<tên>.json để xem trên Studio")
     parser.add_argument("--replay-per-group", type=int, default=15, help="số ván tối đa mỗi nhóm trong replay (file nhỏ, mở nhanh)")
@@ -302,7 +319,8 @@ def main():
     runs = [(seed, rep) for seed in seeds for rep in range(max(1, args.repeats))]
     for k, (seed, rep) in enumerate(runs):
         row, episode = run_episode(seed, members, args.device, args.kind, args.size, task, args.max_steps,
-                                   record=bool(args.replay), noise=args.noise, noise_offset=rep)
+                                   record=bool(args.replay), noise=args.noise, noise_offset=rep,
+                                   teacher_before_close=args.teacher_before_close)
         row["rep"] = rep
         if episode is not None:                                  # chỉ giữ tối đa --replay-per-group ván mỗi nhóm (đỡ tốn RAM)
             group = label(row)
@@ -330,6 +348,8 @@ def main():
                "n_action_steps": [m[0].config.n_action_steps for m in members],
                "temporal_ensemble": args.temporal_ensemble, "torch_seeded_per_episode": True, "noise": args.noise, "repeats": args.repeats, "code": code_version(),
                "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
+        if args.teacher_before_close:
+            run["teacher_before_close"] = True
         Path(args.out).write_text(json.dumps({"policy": args.policy if len(args.policy) > 1 else args.policy[0], "kind": args.kind,
                                               "size": args.size, "run": run, "summary": summary, "rows": rows},
                                              ensure_ascii=False, indent=1), encoding="utf-8")
