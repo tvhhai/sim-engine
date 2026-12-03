@@ -295,6 +295,9 @@ def main():
     parser.add_argument("--seeds", default=None,
                         help="'val' = bộ validation 2500-2999 (để CHỌN checkpoint), hoặc danh sách riêng vd 3000-3019; "
                              "mặc định bộ 774 seed đánh giá (chỉ dùng chấm cuối)")
+    parser.add_argument("--shard", default=None,
+                        help="'k/N': chỉ chạy phần k (0..N-1) của bộ seed, seed thứ k, k+N, k+2N... Chạy N tiến trình song song rồi gộp bằng "
+                             "`python -m sim_engine.learning.merge_eval`. Mỗi ván có torch seed riêng nên kết quả giống chạy một mạch.")
     args = parser.parse_args()
 
     # --- Chọn seed: --limit N lấy N seed cách đều trong 774 seed (phủ cả gần lẫn xa, cả seed 0-199 lẫn 2000-2499) ---
@@ -307,6 +310,10 @@ def main():
         seeds = sim_setup.EVAL_SEEDS
     if args.limit:
         seeds = [seeds[i] for i in np.linspace(0, len(seeds) - 1, args.limit).round().astype(int)]
+    if args.shard:
+        k_, n_ = (int(v) for v in args.shard.split("/"))
+        assert 0 <= k_ < n_, "--shard k/N cần 0 <= k < N"
+        seeds = seeds[k_::n_]
     task = sim_setup.TASKS[args.kind].format(color=args.color_name)
     members = [load_policy(path, args.device, args.n_action_steps, args.temporal_ensemble) for path in args.policy]
     # Tên hiện trên replay: thư mục ngay dưới ".../train/", vd D:/vla/outputs/train/act_box4_v1/... -> "act_box4_v1".
@@ -346,7 +353,7 @@ def main():
         # "run": mọi thứ quyết định điểm ngoài trọng số, để không nhầm hai lần chấm khác cách (vd đoán lại sau 10 vs 50 action).
         run = {"seed_set": args.seeds or "eval774", "limit": args.limit, "n_seeds": len(seeds), "max_steps": args.max_steps,
                "n_action_steps": [m[0].config.n_action_steps for m in members],
-               "temporal_ensemble": args.temporal_ensemble, "torch_seeded_per_episode": True, "noise": args.noise, "repeats": args.repeats, "code": code_version(),
+               "temporal_ensemble": args.temporal_ensemble, "torch_seeded_per_episode": True, "noise": args.noise, "repeats": args.repeats, "shard": args.shard, "code": code_version(),
                "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
         if args.teacher_before_close:
             run["teacher_before_close"] = True
