@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { delta, doseCurve, parseTrainStats, percent, rows, verdict } from "./trainStats";
+import { delta, doseCurve, doseMeans, parseTrainStats, percent, rows, verdict } from "./trainStats";
 
 const exp = (id: string, ball: number | null, box: number | null, extra = {}) => ({
   id,
@@ -52,6 +52,19 @@ describe("train stats helpers", () => {
 
   it("builds the recovery-episodes curve in increasing order", () => {
     expect(doseCurve(stats, "ball").map((p) => [p.episodes, p.value])).toEqual([[0, 434], [180, 492], [360, 515]]);
+  });
+
+  it("averages repeated trainings at the same number of recovery episodes", () => {
+    const s2 = parseTrainStats({
+      n_seeds: 100,
+      baseline_id: "base",
+      experiments: [
+        exp("base", 50, 80, { episodes: 0, dose: true }),
+        exp("a", 60, null, { episodes: 360, dose: true }),
+        exp("b", 40, null, { episodes: 360, dose: true }),
+      ],
+    });
+    expect(doseMeans(s2, "ball")).toEqual([{ episodes: 0, pct: 50 }, { episodes: 360, pct: 50 }]);
   });
 
   it("rejects data without the baseline experiment", () => {

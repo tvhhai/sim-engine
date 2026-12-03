@@ -82,3 +82,10 @@ export function doseCurve(stats: TrainStats, kind: Kind) {
     .sort((a, b) => a.episodes! - b.episodes!)
     .map((e) => ({ episodes: e.episodes!, value: e[kind] as number, pct: (100 * (e[kind] as number)) / stats.n_seeds, id: e.id }));
 }
+
+// Trung bình các lần train cùng số ván phục hồi (ví dụ am360 và am360r đều 360 ván): đường cong đi qua điểm trung bình, từng lần train vẫn vẽ riêng.
+export function doseMeans(stats: TrainStats, kind: Kind) {
+  const groups = new Map<number, number[]>();
+  for (const p of doseCurve(stats, kind)) groups.set(p.episodes, [...(groups.get(p.episodes) ?? []), p.pct]);
+  return [...groups.entries()].map(([episodes, v]) => ({ episodes, pct: v.reduce((a, b) => a + b, 0) / v.length }));
+}

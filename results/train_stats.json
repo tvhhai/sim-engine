@@ -8,21 +8,106 @@
   "real_threshold": 28,
   "source": "docs/bao_cao_ai_2026-12-01.md mục 7.8-7.10; file chấm eval/full_*.json trên Drive MyDrive/vla/eval",
   "experiments": [
-    {"id": "base", "label": "ACT v2 ck 20k (gốc)", "group": "gốc", "episodes": 0, "dose": true,
-     "ball": 434, "ball_near": 311, "ball_far": 123, "box": 652, "box_near": 500, "box_far": 152},
-    {"id": "a17a", "label": "17a: train thêm 20k bước, cùng dữ liệu", "group": "đối chứng",
-     "ball": 448, "ball_near": 327, "ball_far": 121, "box": null, "box_near": null, "box_far": null},
-    {"id": "c17c", "label": "17c: thêm 500 ván bóng", "group": "đối chứng",
-     "ball": 450, "ball_near": 331, "ball_far": 119, "box": null, "box_near": null, "box_far": null},
-    {"id": "rec180", "label": "+180 ván phục hồi (sau lần hụt)", "group": "ván phục hồi", "episodes": 180, "dose": true,
-     "ball": 492, "ball_near": 357, "ball_far": 135, "box": 658, "box_near": null, "box_far": null},
-    {"id": "am360", "label": "am360: 360 ván sau lần hụt", "group": "ván phục hồi", "episodes": 360, "dose": true,
-     "ball": 515, "ball_near": 379, "ball_far": 136, "box": 678, "box_near": 505, "box_far": 173},
-    {"id": "bc360", "label": "bc360: 180 sau lần hụt + 180 trước lệnh khép", "group": "ván phục hồi", "episodes": 360,
-     "ball": 502, "ball_near": null, "ball_far": null, "box": 664, "box_near": null, "box_far": null}
+    {
+      "id": "base",
+      "label": "ACT v2 ck 20k (gốc)",
+      "group": "gốc",
+      "episodes": 0,
+      "dose": true,
+      "ball": 434,
+      "ball_near": 311,
+      "ball_far": 123,
+      "box": 652,
+      "box_near": 500,
+      "box_far": 152
+    },
+    {
+      "id": "a17a",
+      "label": "17a: train thêm 20k bước, cùng dữ liệu",
+      "group": "đối chứng",
+      "ball": 448,
+      "ball_near": 327,
+      "ball_far": 121,
+      "box": null,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "c17c",
+      "label": "17c: thêm 500 ván bóng",
+      "group": "đối chứng",
+      "ball": 450,
+      "ball_near": 331,
+      "ball_far": 119,
+      "box": null,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "rec180",
+      "label": "+180 ván phục hồi (sau lần hụt)",
+      "group": "ván phục hồi",
+      "episodes": 180,
+      "dose": true,
+      "ball": 492,
+      "ball_near": 357,
+      "ball_far": 135,
+      "box": 658,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "am360",
+      "label": "am360: 360 ván sau lần hụt (seed train 1000)",
+      "group": "ván phục hồi",
+      "episodes": 360,
+      "dose": true,
+      "ball": 515,
+      "ball_near": 379,
+      "ball_far": 136,
+      "box": 678,
+      "box_near": 505,
+      "box_far": 173
+    },
+    {
+      "id": "am360r",
+      "label": "am360r: train lại am360 (seed train 2000)",
+      "group": "đo nhiễu train",
+      "episodes": 360,
+      "dose": true,
+      "ball": 478,
+      "ball_near": null,
+      "ball_far": null,
+      "box": null,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "bc360",
+      "label": "bc360: 180 sau lần hụt + 180 trước lệnh khép",
+      "group": "ván phục hồi",
+      "episodes": 360,
+      "ball": 502,
+      "ball_near": null,
+      "ball_far": null,
+      "box": 664,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "am540",
+      "label": "am540: 540 ván sau lần hụt",
+      "group": "ván phục hồi",
+      "episodes": 540,
+      "dose": true,
+      "ball": 498,
+      "ball_near": null,
+      "ball_far": null,
+      "box": 652,
+      "box_near": null,
+      "box_far": null
+    }
   ],
-  "pending": [
-    {"id": "am360r", "label": "am360r: train lại am360 (seed 2000), đo nhiễu train", "status": "đang chạy"},
-    {"id": "am540", "label": "am540: 540 ván sau lần hụt", "status": "đang chạy"}
-  ]
+  "pending": [],
+  "train_noise_balls": 37
 }

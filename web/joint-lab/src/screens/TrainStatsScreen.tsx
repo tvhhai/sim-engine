@@ -4,6 +4,7 @@ import { Panel } from "../components/Panel";
 import {
   VERDICT_TEXT,
   doseCurve,
+  doseMeans,
   parseTrainStats,
   percent,
   rows,
@@ -84,7 +85,7 @@ function DotPlot({ stats, kind }: { stats: TrainStats; kind: Kind }) {
 // Đường cong: càng nhiều ván phục hồi thì tỉ lệ đạt thế nào. Điểm rỗng ở mốc đang chạy (chưa có số).
 function DoseCurve({ stats }: { stats: TrainStats }) {
   const W = 420, H = 230, L = 44, R = 18, T = 16, B = 38;
-  const curves = (["ball", "box"] as Kind[]).map((k) => ({ kind: k, points: doseCurve(stats, k) }));
+  const curves = (["ball", "box"] as Kind[]).map((k) => ({ kind: k, points: doseCurve(stats, k), means: doseMeans(stats, k) }));
   const pendingEpisodes = stats.pending.map((p) => /(\d+) ván/.exec(p.label)?.[1]).filter(Boolean).map(Number);
   const maxX = Math.max(...curves.flatMap((c) => c.points.map((p) => p.episodes)), ...pendingEpisodes, 1);
   const ys = curves.flatMap((c) => c.points.map((p) => p.pct));
@@ -107,9 +108,9 @@ function DoseCurve({ stats }: { stats: TrainStats }) {
       {pendingEpisodes.map((e) => (
         <line key={e} x1={x(e)} x2={x(e)} y1={T} y2={H - B} className="ts-pending" />
       ))}
-      {curves.map(({ kind, points }) => (
+      {curves.map(({ kind, points, means }) => (
         <g key={kind} style={{ color: KIND_COLOR[kind] }}>
-          <polyline fill="none" stroke="currentColor" strokeWidth={2} points={points.map((p) => `${x(p.episodes)},${y(p.pct)}`).join(" ")} />
+          <polyline fill="none" stroke="currentColor" strokeWidth={2} points={means.map((p) => `${x(p.episodes)},${y(p.pct)}`).join(" ")} />
           {points.map((p) => (
             <g key={p.id}>
               <circle cx={x(p.episodes)} cy={y(p.pct)} r={4} fill="currentColor" />
