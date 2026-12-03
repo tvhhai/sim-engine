@@ -19,6 +19,13 @@ def test_lists_guide_with_title():
     assert docs["guide_vi"].startswith("Hiểu SimEngine")
 
 
+def test_hides_upstream_readme():
+    assert "upstream_README" not in {d["name"] for d in docs_list()}
+    h = FakeHandler()
+    handle_docs(h, "/studio/docs/upstream_README.md")
+    assert h.error == 404 and h.sent is None
+
+
 def test_serves_markdown_and_images():
     h = FakeHandler()
     handle_docs(h, "/studio/docs/guide_vi.md")

@@ -32,10 +32,16 @@ def scene_from_source(store, source, index=0):
     return {"name": episode.get("name", f"seed {episode['seed']}"), "seed": episode["seed"], "pose": pose}
 
 
+# Tài liệu lưu trữ, không hiện trong Studio: README gốc của repo upstream (ảnh và hướng dẫn của bản pygame cũ).
+HIDDEN_DOCS = {"upstream_README"}
+
+
 def docs_list():
-    """Các hướng dẫn Markdown trong docs/: tên file (không đuôi) và tiêu đề (dòng "# ..." đầu tiên)."""
+    """Các hướng dẫn Markdown trong docs/: tên file (không đuôi) và tiêu đề (dòng "# ..." đầu tiên). Bỏ qua HIDDEN_DOCS."""
     out = []
     for path in sorted(paths.DOCS.glob("*.md")):
+        if path.stem in HIDDEN_DOCS:
+            continue
         text = path.read_text(encoding="utf-8")
         title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
         out.append({"name": path.stem, "title": title})
@@ -48,7 +54,7 @@ def handle_docs(handler, path):
         handler._send(json.dumps({"docs": docs_list()}, ensure_ascii=False))
         return
     name = path[len("/studio/docs/"):]
-    if re.fullmatch(r"[A-Za-z0-9_-]+\.md", name) and (paths.DOCS / name).is_file():
+    if re.fullmatch(r"[A-Za-z0-9_-]+\.md", name) and name[:-3] not in HIDDEN_DOCS and (paths.DOCS / name).is_file():
         handler._send((paths.DOCS / name).read_text(encoding="utf-8"), "text/markdown")
         return
     if name.startswith("image/"):
