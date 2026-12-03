@@ -143,6 +143,17 @@
       "box": 498,
       "box_near": 402,
       "box_far": 96
+    },
+    {
+      "id": "am360ens4",
+      "label": "gộp 4 checkpoint am360 (trung bình action)",
+      "group": "đo nhiễu train",
+      "ball": 481,
+      "ball_near": 344,
+      "ball_far": 137,
+      "box": 652,
+      "box_near": 502,
+      "box_far": 150
     }
   ],
   "pending": [],
