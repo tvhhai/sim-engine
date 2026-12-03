@@ -132,6 +132,17 @@
       "box": 652,
       "box_near": null,
       "box_far": null
+    },
+    {
+      "id": "sv30",
+      "label": "SmolVLA 30k (500 ván hộp, chỉ hộp)",
+      "group": "SmolVLA",
+      "ball": null,
+      "ball_near": null,
+      "ball_far": null,
+      "box": 498,
+      "box_near": 402,
+      "box_far": 96
     }
   ],
   "pending": [],
