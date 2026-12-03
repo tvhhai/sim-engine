@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BookOpen, FlaskConical, History, MonitorPlay, Settings2 } from "lucide-react";
+import { BarChart3, BookOpen, FlaskConical, History, MonitorPlay, Settings2 } from "lucide-react";
 // Register a new screen here; the shell builds navigation automatically.
 export const SCREENS = [
   {
@@ -29,6 +29,13 @@ export const SCREENS = [
     description: "Tài liệu docs/*.md, mở thẳng Replay và Lab từ bài",
     icon: BookOpen,
     component: lazy(() => import("../screens/DocsScreen")),
+  },
+  {
+    id: "train",
+    title: "Thống kê train",
+    description: "Điểm chấm 774 seed của các lần train ACT, so với mốc gốc và nhiễu",
+    icon: BarChart3,
+    component: lazy(() => import("../screens/TrainStatsScreen")),
   },
   {
     id: "settings",

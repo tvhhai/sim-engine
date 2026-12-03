@@ -40,3 +40,21 @@ def test_rejects_paths_outside_docs():
         h = FakeHandler()
         handle_docs(h, path)
         assert h.error == 404 and h.sent is None, path
+
+
+def test_train_stats_served_and_wellformed():
+    import json
+
+    from sim_engine.studio.api import handle_train_stats
+
+    h = FakeHandler()
+    handle_train_stats(h)
+    data = json.loads(h.sent[0])
+    ids = {e["id"] for e in data["experiments"]}
+    assert data["baseline_id"] in ids and data["n_seeds"] == 774
+    for e in data["experiments"]:
+        for kind in ("ball", "box"):
+            assert e[kind] is None or 0 <= e[kind] <= data["n_seeds"], e
+            for part in ("near", "far"):
+                v = e[f"{kind}_{part}"]
+                assert v is None or 0 <= v <= data[f"{part}_total"], e

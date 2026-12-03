@@ -66,11 +66,27 @@ def handle_docs(handler, path):
     handler.send_error(404)
 
 
+TRAIN_STATS = paths.RESULTS / "train_stats.json"
+
+
+def handle_train_stats(handler):
+    """GET /studio/train-stats: số liệu màn "Thống kê train" (điểm chấm 774 seed của các lần train), đọc từ results/train_stats.json."""
+    try:
+        data = json.loads(TRAIN_STATS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        handler.send_error(404)
+        return
+    handler._send(json.dumps(data, ensure_ascii=False))
+
+
 def handle_get(handler, lab, path, query):
     if not path.startswith("/studio/"):
         return False
     if path == "/studio/docs" or path.startswith("/studio/docs/"):
         handle_docs(handler, path)
+        return True
+    if path == "/studio/train-stats":
+        handle_train_stats(handler)
         return True
     store = lab.runner.store
     try:
@@ -101,7 +117,7 @@ def handle_get(handler, lab, path, query):
                       "physics_dt": config.PHYSICS_TIMESTEP, "max_steps": config.MAX_EPISODE_STEPS,
                       "scene": Path(config.SCENE_XML).name, "run": lab.runner.snapshot(),
                       "workspace": dict(config.PICK_GREEN, pan=list(config.PICK_PAN_XY)),
-                      "capabilities": ["lab", "full-replay", "multi-object", "run-history", "scene-import-export", "docs"]}
+                      "capabilities": ["lab", "full-replay", "multi-object", "run-history", "scene-import-export", "docs", "train-stats"]}
         else:
             handler.send_error(404)
             return True
