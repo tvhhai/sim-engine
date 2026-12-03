@@ -78,7 +78,33 @@
       "ball": 478,
       "ball_near": null,
       "ball_far": null,
-      "box": null,
+      "box": 640,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "am360s3",
+      "label": "am360s3: train lại am360 (seed train 3000)",
+      "group": "đo nhiễu train",
+      "episodes": 360,
+      "dose": true,
+      "ball": 477,
+      "ball_near": null,
+      "ball_far": null,
+      "box": 646,
+      "box_near": null,
+      "box_far": null
+    },
+    {
+      "id": "am360s4",
+      "label": "am360s4: train lại am360 (seed train 4000)",
+      "group": "đo nhiễu train",
+      "episodes": 360,
+      "dose": true,
+      "ball": 493,
+      "ball_near": null,
+      "ball_far": null,
+      "box": 632,
       "box_near": null,
       "box_far": null
     },
@@ -109,5 +135,30 @@
     }
   ],
   "pending": [],
-  "train_noise_balls": 37
+  "train_noise_balls": 38,
+  "train_noise": {
+    "runs": 4,
+    "ball": {
+      "values": [
+        515,
+        478,
+        477,
+        493
+      ],
+      "mean": 491,
+      "std": 18,
+      "range": 38
+    },
+    "box": {
+      "values": [
+        678,
+        640,
+        646,
+        632
+      ],
+      "mean": 649,
+      "std": 20,
+      "range": 46
+    }
+  }
 }
