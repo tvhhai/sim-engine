@@ -34,7 +34,7 @@ import { ObjectPanel } from "../components/ObjectPanel";
 import { useStudio } from "../studio/StudioContext";
 import { DEFAULT_SIZE, bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
 import { toBase } from "../studio/coordinates";
-import { camMjcf, camSensor, REAR_CAM_DEFAULT } from "../components/CameraMarker";
+import { camMjcf, camSensor, mjFrame, REAR_CAM_DEFAULT } from "../components/CameraMarker";
 import type { CamPose } from "../components/CameraMarker";
 export default function LabScreen() {
   const {
@@ -82,6 +82,17 @@ export default function LabScreen() {
   const scoringHeight = 0.003 + largestTarget / 2 + 0.005;
   const showScene = visible.map;
   const mjCam = snapshot?.cameras?.find((c) => c.name === previewCam);
+  function readCameraPose(camera: NonNullable<typeof mjCam>): CamPose {
+    const { eye, right, forward, fov } = mjFrame(camera);
+    return {
+      x: eye[0], y: eye[1], z: eye[2], fov,
+      yaw: Math.atan2(right[1], right[0]) * 180 / Math.PI,
+      tilt: Math.atan2(-forward[2], Math.hypot(forward[0], forward[1])) * 180 / Math.PI,
+    };
+  }
+  const rearCamera = snapshot?.cameras?.find((c) => c.name === "rearcam");
+  const editingCamera = !mjCam;
+  const displayedCamera = mjCam ? readCameraPose(mjCam) : cam;
   const previewSensor = mjCam ? { p: mjCam.p, R: mjCam.R, fovy: mjCam.fovy } : camSensor(cam);
   // Vùng gắp xanh / hỗn hợp / đỏ và điểm quét, cùng dữ liệu với replay (server /meta)
   const zones = {
@@ -427,8 +438,8 @@ export default function LabScreen() {
               <Group gap="xs">
                 <label className="xy-region-toggle"><input type="checkbox" checked={showCam} onChange={(e) => setShowCam(e.currentTarget.checked)} /> Đang chỉnh</label>
                 <label className="xy-region-toggle"><input type="checkbox" checked={showMjCams} onChange={(e) => setShowMjCams(e.currentTarget.checked)} /> Camera MJCF</label>
-                <Button size="compact-sm" variant="subtle" color="gray" leftSection={<RotateCcw size={14} />} onClick={() => setCam(REAR_CAM_DEFAULT)}>
-                  Về MJCF
+                <Button size="compact-sm" variant="subtle" color="gray" leftSection={<RotateCcw size={14} />} disabled={!editingCamera} onClick={() => setCam(rearCamera ? readCameraPose(rearCamera) : REAR_CAM_DEFAULT)}>
+                  Default
                 </Button>
               </Group>
             }
@@ -466,18 +477,25 @@ export default function LabScreen() {
                   <Text size="xs" c="dimmed">Ảnh nhìn từ camera (xem trước bằng Three.js, tỉ lệ 4:3 như ảnh train; màu và ánh sáng của MuJoCo hơi khác). Vùng gắp: xanh = gắp được, vàng = hỗn hợp, đỏ = ngoài tầm (bật/tắt bằng "Vùng gắp" ở tab Đặt cảnh).</Text>
                 </div>
               )}
+              {(!mjCam || mjCam.body === "world") && (
+                <Group grow>
+                  {(["x", "y", "z"] as const).map((k) => (
+                    <ScrubNumber key={k} label={`${k.toUpperCase()} (m)`} value={displayedCamera[k]} disabled={!editingCamera} onChange={(v) => setCam({ ...cam, [k]: v })} step={0.01} decimalScale={3} />
+                  ))}
+                </Group>
+              )}
               <Group grow>
-                {(["x", "y", "z"] as const).map((k) => (
-                  <ScrubNumber key={k} label={`${k.toUpperCase()} (m)`} value={cam[k]} onChange={(v) => setCam({ ...cam, [k]: v })} step={0.01} decimalScale={3} />
-                ))}
+                {(!mjCam || mjCam.body === "world") && (
+                  <>
+                    <ScrubNumber label="Cúi xuống (°)" value={displayedCamera.tilt} disabled={!editingCamera} onChange={(v) => setCam({ ...cam, tilt: v })} step={1} decimalScale={1} />
+                    <ScrubNumber label="Xoay Z (°)" value={displayedCamera.yaw} disabled={!editingCamera} onChange={(v) => setCam({ ...cam, yaw: v })} step={1} decimalScale={1} />
+                  </>
+                )}
+                <ScrubNumber label="FOV dọc (°)" value={displayedCamera.fov} disabled={!editingCamera} onChange={(v) => setCam({ ...cam, fov: v })} step={1} min={20} max={120} decimalScale={1} />
               </Group>
-              <Group grow>
-                <ScrubNumber label="Cúi xuống (°)" description="0 = ngang, 90 = thẳng đứng" value={cam.tilt} onChange={(v) => setCam({ ...cam, tilt: v })} step={1} decimalScale={1} />
-                <ScrubNumber label="Xoay Z (°)" description="0 = nhìn về +Y" value={cam.yaw} onChange={(v) => setCam({ ...cam, yaw: v })} step={1} decimalScale={1} />
-                <ScrubNumber label="FOV dọc (°)" value={cam.fov} onChange={(v) => setCam({ ...cam, fov: v })} step={1} min={20} max={120} decimalScale={1} />
-              </Group>
-              <Text size="xs" c="dimmed">Khung vàng trong 3D: thân camera, hình chóp tầm nhìn 4:3 tới mặt bàn. Toạ độ MuJoCo world (khác toạ độ "theo đế" ở trên). Báo mình các số này hoặc dòng dưới.</Text>
-              <textarea readOnly className="mono" rows={3} value={camMjcf(cam)} onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontSize: 11 }} />
+              {editingCamera && (
+                <textarea readOnly aria-label="Mã MJCF của camera đang chỉnh" className="mono" rows={3} value={camMjcf(cam)} onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontSize: 11 }} />
+              )}
             </Stack>
           </Panel>
           {visible.metrics && snapshot && (

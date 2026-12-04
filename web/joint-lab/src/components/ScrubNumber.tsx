@@ -11,6 +11,7 @@ export function ScrubNumber({
   max,
   decimalScale = 2,
   description,
+  disabled = false,
 }: {
   label: string;
   value: number;
@@ -20,6 +21,7 @@ export function ScrubNumber({
   max?: number;
   decimalScale?: number;
   description?: string;
+  disabled?: boolean;
 }) {
   const drag = useRef<{ x: number; v: number } | null>(null);
   const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
@@ -46,7 +48,8 @@ export function ScrubNumber({
   return (
     <NumberInput
       size="xs"
-      label={grip}
+      label={disabled ? label : grip}
+      disabled={disabled}
       description={description}
       value={value}
       onChange={(v) => onChange(clamp(Number(v) || 0))}
