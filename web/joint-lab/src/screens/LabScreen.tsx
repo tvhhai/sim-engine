@@ -32,7 +32,7 @@ import { labTopView } from "../components/topViewGeometry";
 import { SceneView } from "../components/LazySceneView";
 import { ObjectPanel } from "../components/ObjectPanel";
 import { useStudio } from "../studio/StudioContext";
-import { bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
+import { DEFAULT_SIZE, bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
 import { toBase } from "../studio/coordinates";
 import { camMjcf, camSensor, REAR_CAM_DEFAULT } from "../components/CameraMarker";
 import type { CamPose } from "../components/CameraMarker";
@@ -76,6 +76,10 @@ export default function LabScreen() {
         <Text c="dimmed">{error || "Đang nạp mô hình và cảnh đã lưu."}</Text>
       </div>
     );
+  // Đáy bát cao 3 mm, tiêu chí thành công yêu cầu tâm vật thấp hơn miệng 5 mm.
+  const targets = scene.target_ids ?? [scene.target_id];
+  const largestTarget = Math.max(0, ...scene.objects.filter(o => targets.includes(o.id)).map(o => o.size ?? DEFAULT_SIZE));
+  const scoringHeight = 0.003 + largestTarget / 2 + 0.005;
   const showScene = visible.map;
   const mjCam = snapshot?.cameras?.find((c) => c.name === previewCam);
   const previewSensor = mjCam ? { p: mjCam.p, R: mjCam.R, fovy: mjCam.fovy } : camSensor(cam);
@@ -295,7 +299,9 @@ export default function LabScreen() {
                   <NumberInput
                     size="xs"
                     label="Cao (cm)"
-                    description="2 – 8"
+                    description={largestTarget > 0 && scene.bowl.height <= scoringHeight + 1e-9
+                      ? `Thành thấp: vật có thể nằm yên nhưng chưa đạt tiêu chí vào bát. Chọn từ ${(Math.floor(scoringHeight * 200 + 1e-9) + 1) / 2} cm để chấm.`
+                      : "2 – 8"}
                     value={Number((scene.bowl.height * 100).toFixed(1))}
                     onChange={(v) =>
                       setScene({ ...scene, bowl: { ...scene.bowl, height: Math.max(0.02, Math.min(0.08, Number(v) / 100 || 0.04)) } })

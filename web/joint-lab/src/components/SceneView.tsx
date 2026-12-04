@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from "react";
+import { useLocalStorage } from "@mantine/hooks";
 import { Canvas } from "@react-three/fiber";
 import {
   GizmoHelper,
@@ -265,6 +266,10 @@ export function SceneView({
   sample?: PlaybackSample;
 }) {
   // Bàn vẽ đủ phủ vùng gắp và vùng hỗn hợp (tới giới hạn dừng của policy), chỉ cắt phần bàn trống xa phía sau cánh tay
+  const [zoomAnchor, setZoomAnchor] = useLocalStorage({
+    key: "sim-studio-3d-zoom-anchor",
+    defaultValue: "center",
+  });
   const stop = zones?.stop;
   const behind = (stop?.radius_m ?? region?.r_max ?? 0.44) * Math.cos(((stop?.angle_deg ?? 115) * Math.PI) / 180);
   const table = tableBounds(Math.max(-0.4, origin[1] + behind - 0.015));
@@ -462,6 +467,7 @@ export function SceneView({
         {!sensor && (
           <OrbitControls
             makeDefault
+            zoomToCursor={zoomAnchor === "cursor"}
             target={view ? undefined : [origin[0], origin[1], 0.48]}
             minDistance={0.25}
             maxDistance={2.5}
@@ -482,6 +488,24 @@ export function SceneView({
           </GizmoHelper>
         )}
       </Canvas>
+      {!sensor && (
+        <label style={{
+          position: "absolute", bottom: 34, left: 10, display: "flex", alignItems: "center",
+          gap: 6, padding: "3px 7px", borderRadius: 6, background: "#172129ed",
+          color: "#e7edf4", font: "12px system-ui", colorScheme: "dark",
+        }}>
+          Zoom
+          <select
+            aria-label="Điểm zoom 3D"
+            value={zoomAnchor}
+            onChange={(event) => setZoomAnchor(event.currentTarget.value)}
+            style={{ font: "inherit", minHeight: 26, borderRadius: 4 }}
+          >
+            <option value="center">Theo tâm</option>
+            <option value="cursor">Theo con trỏ</option>
+          </select>
+        </label>
+      )}
       <div className="canvas-caption">
         {sensor ? (
           sensorLabel
