@@ -104,13 +104,19 @@ Lưu ý còn lại:
 - Seed biên **ngoài khung** (hộp bị cắt) không nằm trong 200 bố cục train hai vật vì lề nhỏ nhất là 14 px; chúng chỉ xuất hiện ở bộ một vật (seed 133, 2486 ...: cắt ở mép). Nếu muốn kiểm kỹ hơn cho bộ một vật, chạy script trên seed biên của `layout` một vật.
 - Chưa so ảnh ghép cạnh nhau góc A với góc B ở cùng bố cục; muốn thì chạy script với `SIM_REAR_CAM=a`.
 
+### 4.7 Điều chỉnh hướng (2026-12-05): tập trung góc B, so với góc A sau
+
+Quyết định của người dùng: **không train lại ACT góc A**. Kết quả góc A đã có (ACT v2: hộp 652/774 = 84,2 %, bóng 434/774 = 56,1 %; SmolVLA hai vật 0-1/20) dùng làm **mốc tham chiếu**, nên mục 4.2 chỉ chạy góc B; ô ACT A trong notebook để `RUN_A = False` (bật khi cần so cùng công thức).
+Hệ quả khi đọc kết quả: ACT B là một lần train từ đầu trên 1 000 demo thầy Final, còn ACT v2 của A là chuỗi nhiều vòng, nên **chênh lệch B so với A chưa thể quy hoàn toàn cho góc camera**. Hướng làm B theo công thức tốt nhất của A: (1) train từ đầu 30k trên demo thầy Final (mục 4.2); (2) nếu hộp / bóng tiến gần mốc A thì thêm ván phục hồi (thầy tiếp quản sau lần khép hụt, nâng bóng 434 → khoảng 491 ở góc A) và fine-tune theo `act_finetune.yaml`; (3) chỉ khi cần kết luận "góc nào tốt hơn" mới train ACT A cùng công thức (`RUN_A = True`, ≈ 1,8 giờ L4).
+Ghi demo góc B làm ở máy nhà (`learning/record_cam_local.py`), rồi tải zip lên `cam_b/datasets/`.
+
 ## 5. Trạng thái và việc dở
 
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
 - [x] Notebook `so101_cam_b_colab.ipynb` + `colab_common.py` (đã kiểm cú pháp Python / bash, chưa chạy trên Colab).
 - [x] Cập nhật notebook và bộ chấm theo mục 4.4 (mục 4.5): chấm ACT xen kẽ, LR SmolVLA 20k dừng ở 5k, kiểm demo, bộ xác nhận 9100-9149, `log_milestone`; chưa chạy trên Colab.
 - [ ] Ghi demo góc B: 500 hộp + 500 bóng + 400 ván hai vật (CPU).
-- [ ] ACT từ đầu góc A và góc B, mốc 5k / 10k / 20k / 30k, chấm s200 (T4 đủ).
+- [ ] ACT từ đầu **góc B**, mốc 5k / 10k / 20k / 30k, chấm s200 (ACT A không train lại, dùng mốc cũ, xem 4.7).
 - [ ] SmolVLA B trên L4, chấm 2,5k và 5k, áp dụng bảng quyết định mục 4.3.
 - [ ] Điền bảng so sánh bên dưới.
 
