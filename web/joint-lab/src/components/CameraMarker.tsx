@@ -1,5 +1,6 @@
 import { Html, Line } from "@react-three/drei";
 import { useMemo } from "react";
+import { BufferGeometry, DoubleSide, Float32BufferAttribute } from "three";
 import type { MjCamera } from "../types";
 
 /** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam">` trong assets/so101_real_scene.xml. */
@@ -68,9 +69,25 @@ function Frustum({ frame, color, tableZ = 0.42, label }: { frame: Frame; color: 
     const hh = Math.tan(rad(pose.fov) / 2) * L, hw = hh * (4 / 3);
     const at = (sx: number, sy: number): [number, number, number] =>
       [0, 1, 2].map((i) => eye[i] + forward[i] * L + right[i] * sx * hw + up[i] * sy * hh) as [number, number, number];
-    const c = [at(-1, 1), at(1, 1), at(1, -1), at(-1, -1)];
-    return { eye, c, ray: [eye, at(0, 0)] as [number, number, number][] };
+    // Vùng bàn camera nhìn thấy: bắn 4 tia góc ảnh xuống mặt phẳng bàn (z = tableZ). Tia không chạm bàn (hướng lên / ngang) thì cắt ở 1,2 m.
+    const th = Math.tan(rad(frame.fov) / 2);
+    let allHit = true;
+    const foot = ([[-1, 1], [1, 1], [1, -1], [-1, -1]] as const).map(([sx, sy]) => {
+      const dir = [0, 1, 2].map((i) => forward[i] + right[i] * sx * th * (4 / 3) + up[i] * sy * th);
+      let t = dir[2] < -1e-6 ? (tableZ - eye[2]) / dir[2] : Infinity;
+      if (!(t <= 1.2)) { t = 1.2; allHit = false; }
+      return [0, 1, 2].map((i) => eye[i] + dir[i] * t) as [number, number, number];
+    });
+    const c = allHit ? foot : [at(-1, 1), at(1, 1), at(1, -1), at(-1, -1)];
+    const fp = foot.map((p) => [p[0], p[1], tableZ + 0.002] as [number, number, number]);
+    return { eye, c, fp, allHit, ray: [eye, at(0, 0)] as [number, number, number][] };
   }, [JSON.stringify(frame), tableZ]);
+  const fill = useMemo(() => {
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(geo.fp.flat(), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    return g;
+  }, [geo]);
   return (
     <group>
       {label && (
@@ -86,6 +103,11 @@ function Frustum({ frame, color, tableZ = 0.42, label }: { frame: Frame; color: 
         <Line key={i} points={[geo.eye, p]} color={color} lineWidth={1.5} transparent opacity={0.75} depthTest={false} />
       ))}
       <Line points={[...geo.c, geo.c[0]]} color={color} lineWidth={2} depthTest={false} />
+      {/* Khung vùng bàn camera nhìn thấy: viền đậm + tô mờ; nét đứt nếu có góc ảnh không chạm bàn (camera nhìn lên / ngang) */}
+      <Line points={[...geo.fp, geo.fp[0]]} color={color} lineWidth={3} dashed={!geo.allHit} dashSize={0.03} gapSize={0.02} depthTest={false} renderOrder={15} />
+      <mesh geometry={fill} renderOrder={14}>
+        <meshBasicMaterial color={color} transparent opacity={geo.allHit ? 0.18 : 0.08} side={DoubleSide} depthWrite={false} />
+      </mesh>
       <Line points={geo.ray} color={color} lineWidth={1} dashed dashSize={0.02} gapSize={0.012} depthTest={false} />
     </group>
   );
