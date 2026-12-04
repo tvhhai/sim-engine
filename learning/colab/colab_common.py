@@ -73,6 +73,16 @@ class Ctx:
                 f'for K in $(seq 0 {parts - 1}); do [ -d {self.D}/{name}_p$K ] || exit 1; done',
                 self.merge(name, [f'{name}_p{k}' for k in range(parts)])]
 
+    def record_four_parts(self, name, layouts=200, parts=10, seed0=8000, cameras='rear,wrist'):
+        """Ghi `layouts` bố cục BỐN vật (hộp / bóng x đỏ / xanh lá, mỗi bố cục tối đa 4 ván = 4 lệnh) thành `parts` phần song song; phần k dùng seed seed0+k bước `parts`."""
+        per = layouts // parts
+        one = (f'h() {{ P={self.D}/{name}_p$1; [ -d $P ] && return 0; rm -rf $P.tmp; python -m sim_engine.learning.record_four_objects --layouts {per} '
+               f'--seed-start $(({seed0} + $1)) --seed-step {parts} --root $P.tmp --repo-id local/{name}_p$1 --cameras {cameras} '
+               f'> /content/rec_{name}_p$1.log 2>&1 && mv $P.tmp $P; }}')
+        return [one, 'export -f h', f'seq 0 {parts - 1} | xargs -P $(nproc) -I KK bash -c "h KK"',
+                f'for K in $(seq 0 {parts - 1}); do [ -d {self.D}/{name}_p$K ] || exit 1; done',
+                self.merge(name, [f'{name}_p{k}' for k in range(parts)])]
+
     # ---- train / chấm ----
     def train(self, cfg, out, ds, extra=''):
         """Train theo YAML `cfg`; đã có checkpoint đầy đủ thì train tiếp từ cái mới nhất (Colab ngắt máy vẫn nối lại được)."""

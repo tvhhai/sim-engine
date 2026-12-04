@@ -6,7 +6,8 @@ Ra: D:/vla/cam_<góc>/datasets/<tên>.zip (dataset đã gộp, giải nén đư�
     cd <thư mục cha của sim_engine>
     set SIM_REAR_CAM=b   (PowerShell: $env:SIM_REAR_CAM='b')
     D:/vla/venv-lerobot/Scripts/python.exe -m sim_engine.learning.record_cam_local --variant b --what single      # 500 hộp + 500 bóng
-    D:/vla/venv-lerobot/Scripts/python.exe -m sim_engine.learning.record_cam_local --variant b --what two         # 200 bố cục x 2 lệnh
+    D:/vla/venv-lerobot/Scripts/python.exe -m sim_engine.learning.record_cam_local --variant b --what two         # 200 bố cục x 2 lệnh (cảnh hai vật, bản cũ)
+    D:/vla/venv-lerobot/Scripts/python.exe -m sim_engine.learning.record_cam_local --variant b --what four        # 200 bố cục x 4 lệnh = 800 ván (màu + hình)
 
 Chạy lại an toàn: phần nào đã có thư mục thì bỏ qua. Dùng `--workers` để chừa lõi cho việc khác (mặc định 8).
 """
@@ -60,7 +61,7 @@ def merge_and_zip(out_dir, name, parts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--variant", default="b", choices=sorted(VARIANTS))
-    parser.add_argument("--what", required=True, choices=["single", "two"])
+    parser.add_argument("--what", required=True, choices=["single", "two", "four"])
     parser.add_argument("--root", default="D:/vla", help="thư mục gốc (Drive trên Colab là MyDrive/vla)")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--parts", type=int, default=10)
@@ -85,6 +86,17 @@ def main():
         for name, parts in names.items():
             merge_and_zip(work, name, parts)
         merge_and_zip(d["datasets"], "so101_bbv2_rearwrist", [work / "so101_box4v2_rearwrist", work / "so101_ball4v2_rearwrist"])
+    elif args.what == "four":
+        name, layouts = "so101_four_rearwrist", 200                  # 200 bố cục x 4 lệnh = 800 ván
+        per = layouts // args.parts
+        parts, jobs = [], []
+        for k in range(args.parts):
+            dest = work / f"{name}_p{k}"
+            parts.append(dest)
+            jobs.append((f"{name}_p{k}", [PY, "-m", "sim_engine.learning.record_four_objects", "--layouts", str(per), "--seed-start", str(8000 + k),
+                                          "--seed-step", str(args.parts), "--cameras", "rear,wrist", "--repo-id", f"local/{name}_p{k}"], dest))
+        run_parts(jobs, args.workers)
+        merge_and_zip(d["datasets"], name, parts)
     else:
         name, layouts = "so101_two_rearwrist", 200
         per = layouts // args.parts
