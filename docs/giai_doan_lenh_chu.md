@@ -78,3 +78,20 @@ Mục đích: tách "chọn vật" khỏi "gắp vật". Mỗi (bố cục, lệ
 - Ứng viên 2 (sau đế, cao 0,58 m trên bàn): `pos="-0.07 -0.25 1" xyaxes="0.9272 -0.3746 0 0.3601 0.8913 0.2756" fovy="55"`: cúi ~74 độ, xoay Z ~-22 độ. Đo trên MuJoCo: viền vùng gắp trong ảnh 43/46 điểm, hộp trong ảnh 57/60 seed, giống camera hiện tại; hộp to hơn ~12-15%. Chưa chứng minh rõ hơn.
 - Trang Witmotion (SO-ARM101 Kit Pro, 245 USD): 6 DOF, ~1,0 kg, tầm với ~280 mm, lặp lại +-0,5 mm, 12 V, USB/Serial, servo Feetech STS3215. **Không có thông số camera** (FOV, độ phân giải, vị trí gắn). Vùng gắp sim (r tới 0,42 m) lớn hơn tầm với 280 mm của hãng: cần đo lại tầm với thật rồi thu hẹp `PICK_GREEN`. FOV thật chưa biết: cần mã camera hoặc đo bằng thước ở khoảng cách đã biết (4:3: `fovy = 2*atan(0,6*tan(DFOV/2))`).
 - Lab (đã commit): Camera rear 3D chỉnh được (X, Y, Z, cúi, xoay Z, FOV; nhấn giữ nhãn rồi kéo ngang để chỉnh nhanh), hiện toàn bộ camera MJCF, ảnh xem từ từng camera, khung vùng bàn mỗi camera nhìn thấy. Replay không cho nhìn từ dưới bàn.
+
+## Kết quả pair probe (2026-12-04, SmolVLA 20k `smolvla_two_colab`, T4)
+
+`two_objects_pair_probe.py`, bố cục train 8000 và 8001, mỗi lệnh ba chế độ (thầy lái / model tự lái / model lái tới lúc ra lệnh khép đầu rồi thầy tiếp quản).
+Cột: ok, bước, số bước hai hàm chạm vật, độ nâng tối đa (mm), lệch đầu kẹp - vật lúc khép đầu (x, y, z mm).
+
+| Seed | Vật | Thầy | Model tự lái | Thầy tiếp quản lúc khép |
+|---|---|---|---|---|
+| 8000 | hộp | ok, 125 bước, nâng 69 | **hỏng**, chạm 2 bước, nâng 13, lệch (-46, 49, 4) | **ok**, 212 bước, nâng 74, tiếp quản bước 100 |
+| 8000 | bóng | ok, 150, nâng 66 | **hỏng**, chạm 0, lệch (-6, 50, -16) | **ok**, 185, nâng 66, tiếp quản bước 58 |
+| 8001 | hộp | ok, 114, nâng 67 | **hỏng**, chạm 0, lệch (183, 25, -12) | **ok**, 203, nâng 72, tiếp quản bước 100 |
+| 8001 | bóng | ok, 150, nâng 66 | **hỏng**, chạm 0, lệch (95, 110, -8) | **ok**, 238, nâng 70, tiếp quản bước 97 |
+
+- **Thầy 4/4, model tự lái 0/4, model + thầy tiếp quản lúc khép 4/4.** Phần "lái tới gần vật" của model đủ để thầy gắp xong; chỗ hỏng là **đoạn khép và giữ**: model ra lệnh khép khi đầu kẹp còn lệch 5-18 cm ở 3/4 ván (8000 bóng lệch 5 cm theo y), chạm vật 0-2 bước, không nâng được.
+- Nghĩa là không phải "không đi tới vật" mà là "khép sai chỗ / sai lúc". Khớp với phân tích ACT (82 % ván bóng hỏng là tay đã tới nhưng khép sai).
+- Mẫu cực nhỏ (2 bố cục train, 1 lượt mỗi ô) và model đã thấy hai bố cục này lúc train: chưa nói gì về tổng quát hoá. Chưa chạy đối chứng cảnh một vật.
+- Gợi ý bước tiếp: tăng trọng số đoạn khép-giữ-nâng khi train, hoặc dùng `--teacher-before-close` làm bộ chấm trung gian để so các checkpoint / cấu hình (đo đoạn tiếp cận riêng khỏi đoạn khép).
