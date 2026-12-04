@@ -76,11 +76,22 @@ Chỉ chạy SmolVLA A đối chứng khi B cho tín hiệu đáng xác nhận v
 
 Notebook `learning/colab/so101_cam_b_colab.ipynb` hiện xếp các lượt chấm ACT sau toàn bộ 30k bước và đặt lịch LR SmolVLA kết thúc ở 5k. **Agent triển khai cần chỉnh hai ô này trước khi chạy**, để có thể tạm dừng chấm và nối lại đúng lịch ở các mốc trên. Chấm cả checkpoint SmolVLA 2,5k. Sau mỗi mốc ghi vào báo cáo góc camera, phiên bản dữ liệu, seed, checkpoint, thời gian GPU, đường dẫn JSON, số liệu và quyết định tiếp tục hoặc dừng.
 
+### 4.5 Đã chỉnh notebook theo mục 4.4 (2026-12-04 tối)
+
+`learning/colab/so101_cam_b_colab.ipynb` (26 ô) giờ làm đúng các điểm trên; mọi script bash sinh ra đã qua `bash -n`, **chưa chạy trên Colab**:
+
+- **Chấm ACT xen kẽ, tách việc riêng cho từng mốc:** `act_ev_<góc>_<mốc>` tự chờ checkpoint 5k / 10k / 20k / 30k rồi chấm hộp + bóng s200, nên dừng và nối lại ở mốc nào cũng được (trước đây chấm sau toàn bộ 30k bước). ACT cả hai góc cùng `--seed=1000`. Ô cuối mục 5 chấm 774 seed cho mốc đã chọn (`CHOSEN`).
+- **SmolVLA một lịch LR 20k:** `--steps=20000 --policy.scheduler_decay_steps=20000 --save_freq=2500`; việc `tr_two` **tự dừng sau khi lưu đủ checkpoint 5k** (cổng kiểm model + training_state) trừ khi có `/content/go_on_20k`; chấm 2,5k và 5k sau khi dừng (train + chấm SmolVLA cùng lúc từng tràn bộ nhớ L4). Đi tiếp: tạo `/content/go_on_20k` rồi chạy lại ô train; `--resume=true` khôi phục optimizer, scheduler và bước train.
+- **Dữ liệu và bộ chấm (mục 4 của notebook):** báo cáo số ván / khung theo lệnh, đếm bố cục đủ cặp từ `record_log.json`, bổ sung cặp thiếu bằng seed 8200+, **lưu danh sách seed chấm trước khi train** (`cam_b/eval/eval_seeds.json`), và có ô xem demo để đối chiếu ảnh rear / wrist, lệnh, vật vào bát (làm trên một phần nhỏ trước khi ghi cả bộ).
+- **Bộ chấm hai vật (đã đo bằng `two_objects.layout_for_seed`):** khoảng cách hai vật (cm), trung vị / p25 / p75 — train 8000-8199: 31,9 / 21,1 / 43,0 (72 bố cục < 25 cm, 25 bố cục > 50 cm); **chấm nhanh 9000-9009: 45,6 / 37,7 / 50,2 (chỉ 1/10 bố cục < 25 cm: lệch xa, không dùng một mình để chọn mốc)**; **xác nhận 9100-9149 (50 bố cục): 29,1 / 20,8 / 39,1** (22 bố cục < 25 cm, 4 > 50 cm), phủ cả gần lẫn xa, giống phân bố train. Chọn 9100-9149 làm bộ xác nhận. Bộ ghi vẫn giới hạn vật trong bán kính 35 cm quanh trục khớp 1 (`max_r`), nên cảnh hai vật ở sát biên 40-45 cm chưa có trong cả train lẫn chấm.
+- **Ghi mốc:** `log_milestone(...)` ghi một dòng JSON (góc, phiên bản dữ liệu, seed, checkpoint, giờ GPU, đường dẫn JSON, số liệu, quyết định) vào `cam_b/report/milestones.jsonl`; sau đó điền bảng mục 5 và cập nhật file này.
+- **Thống kê chuẩn hoá:** SmolVLA B fine-tune từ `smolvla_base` nên không có thống kê cũ để giữ; kiểm ở bước 0 chỉ áp dụng khi mở nhánh fine-tune từ checkpoint của chính mình sang dataset mới (`stats_tools.py`).
+
 ## 5. Trạng thái và việc dở
 
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
 - [x] Notebook `so101_cam_b_colab.ipynb` + `colab_common.py` (đã kiểm cú pháp Python / bash, chưa chạy trên Colab).
-- [ ] Cập nhật notebook và bộ chấm theo mục 4.4 trước khi train.
+- [x] Cập nhật notebook và bộ chấm theo mục 4.4 (mục 4.5): chấm ACT xen kẽ, LR SmolVLA 20k dừng ở 5k, kiểm demo, bộ xác nhận 9100-9149, `log_milestone`; chưa chạy trên Colab.
 - [ ] Ghi demo góc B: 500 hộp + 500 bóng + 400 ván hai vật (CPU).
 - [ ] ACT từ đầu góc A và góc B, mốc 5k / 10k / 20k / 30k, chấm s200 (T4 đủ).
 - [ ] SmolVLA B trên L4, chấm 2,5k và 5k, áp dụng bảng quyết định mục 4.3.
