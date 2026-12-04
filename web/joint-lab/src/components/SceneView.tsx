@@ -32,6 +32,8 @@ import { tableBounds } from "../zones";
 import type { PickZones } from "../zones";
 import { SmoothPose } from "./SmoothPose";
 import { BASE_ORIGIN } from "../studio/coordinates";
+import { CameraMarker } from "./CameraMarker";
+import type { CamPose } from "./CameraMarker";
 
 const Robot = memo(function Robot({
   model,
@@ -217,6 +219,7 @@ export function SceneView({
   view,
   sensor,
   onOrbit,
+  camMarker,
   lines,
   target,
   markers,
@@ -242,6 +245,7 @@ export function SceneView({
   view?: ViewCamera;
   sensor?: SensorCamera;
   onOrbit?: (view: ViewCamera) => void;
+  camMarker?: CamPose;
   lines?: ReplayViewState["lines"];
   target?: Vec3 | null;
   markers?: ReplayViewState["markers"];
@@ -306,6 +310,7 @@ export function SceneView({
         {!sensor && <TableGrid origin={origin} bounds={table} />}
         {!sensor && <RadiusRuler origin={origin} bounds={table} />}
         {!sensor && <BaseAxes origin={origin} />}
+        {!sensor && camMarker && <CameraMarker pose={camMarker} />}
         {!sensor && showRegion && zones && <PickZones3D zones={zones} bounds={table} />}
         {!sensor && region && showRegion && <ReachBoundary region={region} />}
         {!sensor &&
@@ -450,7 +455,7 @@ export function SceneView({
             target={view ? undefined : [origin[0], origin[1], 0.48]}
             minDistance={0.25}
             maxDistance={2.5}
-            maxPolarAngle={view ? Math.PI : Math.PI * 0.49}
+            maxPolarAngle={Math.PI * 0.49}
           />
         )}
         {sensor ? (

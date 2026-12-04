@@ -33,6 +33,8 @@ import { ObjectPanel } from "../components/ObjectPanel";
 import { useStudio } from "../studio/StudioContext";
 import { bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
 import { toBase } from "../studio/coordinates";
+import { camMjcf, REAR_CAM_DEFAULT } from "../components/CameraMarker";
+import type { CamPose } from "../components/CameraMarker";
 export default function LabScreen() {
   const {
     scene,
@@ -56,6 +58,10 @@ export default function LabScreen() {
   } = useStudio();
   const [labTab, setLabTab] = useLocalStorage({ key: "sim-studio-lab-tab", defaultValue: "scene" });
   const [showRegion, setShowRegion] = useState(true);
+  // Camera rear để chỉnh thử: chỉ là khung vẽ trong 3D, chưa ghi vào MJCF (xem panel "Camera rear")
+  const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-cam", defaultValue: REAR_CAM_DEFAULT });
+  const [showCam, setShowCam] = useState(true);
+  const setCamField = (k: keyof CamPose) => (v: string | number) => setCam({ ...cam, [k]: Number(v) || 0 });
   const topView = useMemo(() => scene && meta && model ? labTopView(scene, snapshot, model, {
     region: meta.pick_region, stop: meta.unreachable_region, scan: meta.pick_scan,
   }) : null, [scene, snapshot, model, meta]);
@@ -202,6 +208,7 @@ export default function LabScreen() {
                     bowlOrigin={[0, 0, 0]}
                     bowlColor={scene.bowl.color}
                     ee={snapshot.ee}
+                    camMarker={showCam ? cam : undefined}
                     selected={selected}
                     onSelect={setSelected}
                     onMove={(id, p) => move(id, p[0], p[1], p[2])}
@@ -401,6 +408,33 @@ export default function LabScreen() {
               </Stack>
             </Panel>
           )}
+          <Panel
+            title="Camera rear (3D)"
+            badge="Chỉnh thử"
+            tools={
+              <Group gap="xs">
+                <label className="xy-region-toggle"><input type="checkbox" checked={showCam} onChange={(e) => setShowCam(e.currentTarget.checked)} /> Hiện</label>
+                <Button size="compact-sm" variant="subtle" color="gray" leftSection={<RotateCcw size={14} />} onClick={() => setCam(REAR_CAM_DEFAULT)}>
+                  Về MJCF
+                </Button>
+              </Group>
+            }
+          >
+            <Stack p="sm" gap="xs">
+              <Group grow>
+                {(["x", "y", "z"] as const).map((k) => (
+                  <NumberInput key={k} size="xs" label={`${k.toUpperCase()} (m)`} value={cam[k]} onChange={setCamField(k)} step={0.01} decimalScale={3} />
+                ))}
+              </Group>
+              <Group grow>
+                <NumberInput size="xs" label="Cúi xuống (°)" description="0 = ngang, 90 = thẳng đứng" value={cam.tilt} onChange={setCamField("tilt")} step={1} decimalScale={1} />
+                <NumberInput size="xs" label="Xoay Z (°)" description="0 = nhìn về +Y" value={cam.yaw} onChange={setCamField("yaw")} step={1} decimalScale={1} />
+                <NumberInput size="xs" label="FOV dọc (°)" value={cam.fov} onChange={setCamField("fov")} step={1} min={20} max={120} />
+              </Group>
+              <Text size="xs" c="dimmed">Khung vàng trong 3D: thân camera, hình chóp tầm nhìn 4:3 tới mặt bàn. Toạ độ MuJoCo world (khác toạ độ "theo đế" ở trên). Báo mình các số này hoặc dòng dưới.</Text>
+              <textarea readOnly className="mono" rows={3} value={camMjcf(cam)} onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontSize: 11 }} />
+            </Stack>
+          </Panel>
           {visible.metrics && snapshot && (
             <Panel
               title="Số liệu và va chạm"

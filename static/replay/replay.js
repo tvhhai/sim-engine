@@ -1257,7 +1257,7 @@ function camApply(dt) {
   if (CAMKEYS.has("fw")) dfw += sp; if (CAMKEYS.has("bk")) dfw -= sp;
   if (dr || du || dfw) panCam(dr, du, dfw);
   if (CAMKEYS.has("yl")) CAM.yaw += 1.4 * fast * dt; if (CAMKEYS.has("yr")) CAM.yaw -= 1.4 * fast * dt;
-  if (CAMKEYS.has("pu")) CAM.pitch = Math.min(1.55, CAM.pitch + 1.0 * fast * dt); if (CAMKEYS.has("pd")) CAM.pitch = Math.max(-0.3, CAM.pitch - 1.0 * fast * dt);
+  if (CAMKEYS.has("pu")) CAM.pitch = Math.min(1.55, CAM.pitch + 1.0 * fast * dt); if (CAMKEYS.has("pd")) CAM.pitch = Math.max(0.03, CAM.pitch - 1.0 * fast * dt);
   if (CAMKEYS.has("zi")) zoomCam(Math.exp(-1.2 * fast * dt)); if (CAMKEYS.has("zo")) zoomCam(Math.exp(1.2 * fast * dt));
   redraw3();
 }
@@ -1298,7 +1298,7 @@ applyCamToggle();
       drag = { x: e.clientX, y: e.clientY, pan: true }; redraw3(); return;
     }
     CAM.yaw -= (e.clientX - drag.x) * 0.008;
-    CAM.pitch = Math.max(-0.3, Math.min(1.55, CAM.pitch + (e.clientY - drag.y) * 0.008));
+    CAM.pitch = Math.max(0.03, Math.min(1.55, CAM.pitch + (e.clientY - drag.y) * 0.008));
     drag = { x: e.clientX, y: e.clientY, pan: false }; redraw3();
   };
   cv.onwheel = e => { e.preventDefault(); zoomCam(Math.exp(e.deltaY * 0.001)); redraw3(); };

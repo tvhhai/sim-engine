@@ -1,0 +1,58 @@
+import { Line } from "@react-three/drei";
+import { useMemo } from "react";
+
+/** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam">` trong assets/so101_real_scene.xml. */
+export type CamPose = { x: number; y: number; z: number; yaw: number; tilt: number; fov: number };
+
+// Giá trị hiện tại trong MJCF: pos="0.05 -0.31 1.07", nhìn xuống 68,6° (xyaxes "1 0 0 0 0.9309 0.3652"), fovy 55
+export const REAR_CAM_DEFAULT: CamPose = { x: 0.05, y: -0.31, z: 1.07, yaw: 0, tilt: 68.6, fov: 55 };
+
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** Ba trục camera trong world: right (x cam), up (y cam), forward (hướng nhìn = -z cam). tilt = độ cúi xuống so với mặt ngang, yaw quay quanh Z (0 = nhìn về +Y). */
+export function camAxes({ yaw, tilt }: CamPose) {
+  const [sy, cy, st, ct] = [Math.sin(rad(yaw)), Math.cos(rad(yaw)), Math.sin(rad(tilt)), Math.cos(rad(tilt))];
+  const right: [number, number, number] = [cy, sy, 0];
+  const forward: [number, number, number] = [-sy * ct, cy * ct, -st];
+  const up: [number, number, number] = [
+    right[1] * forward[2] - right[2] * forward[1],
+    right[2] * forward[0] - right[0] * forward[2],
+    right[0] * forward[1] - right[1] * forward[0],
+  ];
+  return { right, up, forward };
+}
+
+/** Dòng MJCF để dán lại vào so101_real_scene.xml. */
+export function camMjcf(p: CamPose, name = "rearcam") {
+  const { right, up } = camAxes(p);
+  const f = (v: number[]) => v.map((n) => (Math.abs(n) < 5e-5 ? 0 : +n.toFixed(4))).join(" ");
+  return `<camera name="${name}" pos="${f([p.x, p.y, p.z])}" xyaxes="${f(right)} ${f(up)}" fovy="${+p.fov.toFixed(1)}"/>`;
+}
+
+/** Vẽ camera trong cảnh: thân hộp nhỏ + hình chóp tầm nhìn (tỉ lệ 4:3 như ảnh 320x240) kéo tới mặt bàn. */
+export function CameraMarker({ pose, color = "#ffd35a", tableZ = 0.42 }: { pose: CamPose; color?: string; tableZ?: number }) {
+  const geo = useMemo(() => {
+    const { right, up, forward } = camAxes(pose);
+    const eye: [number, number, number] = [pose.x, pose.y, pose.z];
+    // độ dài tia tới mặt bàn (nếu nhìn lên thì dùng 0,6 m)
+    const L = forward[2] < -0.05 ? Math.min(1.6, (pose.z - tableZ) / -forward[2]) : 0.6;
+    const hh = Math.tan(rad(pose.fov) / 2) * L, hw = hh * (4 / 3);
+    const at = (sx: number, sy: number): [number, number, number] =>
+      [0, 1, 2].map((i) => eye[i] + forward[i] * L + right[i] * sx * hw + up[i] * sy * hh) as [number, number, number];
+    const c = [at(-1, 1), at(1, 1), at(1, -1), at(-1, -1)];
+    return { eye, c, ray: [eye, at(0, 0)] as [number, number, number][] };
+  }, [pose, tableZ]);
+  return (
+    <group>
+      <mesh position={geo.eye} renderOrder={20}>
+        <boxGeometry args={[0.03, 0.03, 0.03]} />
+        <meshBasicMaterial color={color} depthTest={false} />
+      </mesh>
+      {geo.c.map((p, i) => (
+        <Line key={i} points={[geo.eye, p]} color={color} lineWidth={1.5} transparent opacity={0.75} depthTest={false} />
+      ))}
+      <Line points={[...geo.c, geo.c[0]]} color={color} lineWidth={2} depthTest={false} />
+      <Line points={geo.ray} color={color} lineWidth={1} dashed dashSize={0.02} gapSize={0.012} depthTest={false} />
+    </group>
+  );
+}

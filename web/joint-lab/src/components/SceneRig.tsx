@@ -254,8 +254,10 @@ export function SceneRig({
     const aspect = size.width / Math.max(1, size.height);
     {
       const target = new Vector3(...(view.follow ? ee : view.t));
-      const cp = Math.cos(view.pitch),
-        sp = Math.sin(view.pitch);
+      // Không cho nhìn từ dưới mặt bàn lên (giống Lab): góc ngẩng tối thiểu ~1,7°
+      const pitch = Math.max(0.03, view.pitch);
+      const cp = Math.cos(pitch),
+        sp = Math.sin(pitch);
       active.position.set(
         target.x + view.dist * cp * Math.cos(view.yaw),
         target.y + view.dist * cp * Math.sin(view.yaw),
