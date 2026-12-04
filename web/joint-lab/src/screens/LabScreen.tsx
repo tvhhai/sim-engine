@@ -33,7 +33,7 @@ import { ObjectPanel } from "../components/ObjectPanel";
 import { useStudio } from "../studio/StudioContext";
 import { bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
 import { toBase } from "../studio/coordinates";
-import { camMjcf, REAR_CAM_DEFAULT } from "../components/CameraMarker";
+import { camMjcf, camSensor, REAR_CAM_DEFAULT } from "../components/CameraMarker";
 import type { CamPose } from "../components/CameraMarker";
 export default function LabScreen() {
   const {
@@ -421,6 +421,24 @@ export default function LabScreen() {
             }
           >
             <Stack p="sm" gap="xs">
+              {snapshot && (
+                <div className="cam-preview">
+                  <SceneView
+                    origin={[...meta.pick_region.pan, 0.42]}
+                    model={model}
+                    poses={snapshot.pose}
+                    objects={scene.objects}
+                    bowl={[scene.pose.wx, scene.pose.wy, 0.42]}
+                    bowlGeoms={bowlGeoms(scene.bowl)}
+                    bowlOrigin={[0, 0, 0]}
+                    bowlColor={scene.bowl.color}
+                    ee={snapshot.ee}
+                    sensor={camSensor(cam)}
+                    sensorLabel="Camera rear"
+                  />
+                  <Text size="xs" c="dimmed">Ảnh nhìn từ camera (xem trước bằng Three.js, tỉ lệ 4:3 như ảnh train; màu và ánh sáng của MuJoCo hơi khác).</Text>
+                </div>
+              )}
               <Group grow>
                 {(["x", "y", "z"] as const).map((k) => (
                   <NumberInput key={k} size="xs" label={`${k.toUpperCase()} (m)`} value={cam[k]} onChange={setCamField(k)} step={0.01} decimalScale={3} />

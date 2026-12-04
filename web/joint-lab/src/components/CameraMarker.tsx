@@ -22,6 +22,14 @@ export function camAxes({ yaw, tilt }: CamPose) {
   return { right, up, forward };
 }
 
+/** Tư thế camera ở dạng SensorCamera (p + ma trận xoay hàng-trước như xmat của MuJoCo: cột = right, up, back) để vẽ ảnh nhìn từ camera. */
+export function camSensor(p: CamPose) {
+  const { right, up, forward } = camAxes(p);
+  const back = forward.map((v) => -v);
+  const R = [0, 1, 2].flatMap((i) => [right[i], up[i], back[i]]);
+  return { p: [p.x, p.y, p.z] as [number, number, number], R, fovy: p.fov };
+}
+
 /** Dòng MJCF để dán lại vào so101_real_scene.xml. */
 export function camMjcf(p: CamPose, name = "rearcam") {
   const { right, up } = camAxes(p);

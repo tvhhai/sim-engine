@@ -1014,3 +1014,11 @@ html[data-mantine-color-scheme="light"] .xy-view {
     order: 3;
   }
 }
+
+/* Ảnh xem trước camera trong Lab: khung 4:3 như ảnh train (320x240) */
+.screen-lab .cam-preview .scene-canvas {
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  aspect-ratio: 4 / 3;
+}

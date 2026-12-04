@@ -220,6 +220,7 @@ export function SceneView({
   sensor,
   onOrbit,
   camMarker,
+  sensorLabel = "Camera cổ tay",
   lines,
   target,
   markers,
@@ -246,6 +247,7 @@ export function SceneView({
   sensor?: SensorCamera;
   onOrbit?: (view: ViewCamera) => void;
   camMarker?: CamPose;
+  sensorLabel?: string;
   lines?: ReplayViewState["lines"];
   target?: Vec3 | null;
   markers?: ReplayViewState["markers"];
@@ -474,7 +476,7 @@ export function SceneView({
       </Canvas>
       <div className="canvas-caption">
         {sensor ? (
-          "Camera cổ tay"
+          sensorLabel
         ) : (
           <>
             SO-101 <span>·</span>{" "}
