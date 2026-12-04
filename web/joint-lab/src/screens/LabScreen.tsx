@@ -13,6 +13,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { ScrubNumber } from "../components/ScrubNumber";
 import { useLocalStorage } from "@mantine/hooks";
 import { useMemo, useState } from "react";
 import {
@@ -461,13 +462,13 @@ export default function LabScreen() {
               )}
               <Group grow>
                 {(["x", "y", "z"] as const).map((k) => (
-                  <NumberInput key={k} size="xs" label={`${k.toUpperCase()} (m)`} value={cam[k]} onChange={setCamField(k)} step={0.01} decimalScale={3} />
+                  <ScrubNumber key={k} label={`${k.toUpperCase()} (m)`} value={cam[k]} onChange={(v) => setCam({ ...cam, [k]: v })} step={0.01} decimalScale={3} />
                 ))}
               </Group>
               <Group grow>
-                <NumberInput size="xs" label="Cúi xuống (°)" description="0 = ngang, 90 = thẳng đứng" value={cam.tilt} onChange={setCamField("tilt")} step={1} decimalScale={1} />
-                <NumberInput size="xs" label="Xoay Z (°)" description="0 = nhìn về +Y" value={cam.yaw} onChange={setCamField("yaw")} step={1} decimalScale={1} />
-                <NumberInput size="xs" label="FOV dọc (°)" value={cam.fov} onChange={setCamField("fov")} step={1} min={20} max={120} />
+                <ScrubNumber label="Cúi xuống (°)" description="0 = ngang, 90 = thẳng đứng" value={cam.tilt} onChange={(v) => setCam({ ...cam, tilt: v })} step={1} decimalScale={1} />
+                <ScrubNumber label="Xoay Z (°)" description="0 = nhìn về +Y" value={cam.yaw} onChange={(v) => setCam({ ...cam, yaw: v })} step={1} decimalScale={1} />
+                <ScrubNumber label="FOV dọc (°)" value={cam.fov} onChange={(v) => setCam({ ...cam, fov: v })} step={1} min={20} max={120} decimalScale={1} />
               </Group>
               <Text size="xs" c="dimmed">Khung vàng trong 3D: thân camera, hình chóp tầm nhìn 4:3 tới mặt bàn. Toạ độ MuJoCo world (khác toạ độ "theo đế" ở trên). Báo mình các số này hoặc dòng dưới.</Text>
               <textarea readOnly className="mono" rows={3} value={camMjcf(cam)} onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontSize: 11 }} />
