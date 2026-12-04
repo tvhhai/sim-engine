@@ -37,7 +37,7 @@ import { CameraMarker, MjCameraMarker } from "./CameraMarker";
 import type { CamPose } from "./CameraMarker";
 
 // Màu khung từng camera MJCF trong cảnh 3D (camera đang chỉnh là vàng)
-const MJ_CAM_COLORS: Record<string, string> = { webcam: "#6cb6ff", topcam: "#56d364", rearcam: "#f778ba", arm_cam: "#ffa657" };
+const MJ_CAM_COLORS: Record<string, string> = { webcam: "#6cb6ff", topcam: "#56d364", rearcam: "#f778ba", rearcam_b: "#d2a8ff", arm_cam: "#ffa657" };
 
 const Robot = memo(function Robot({
   model,

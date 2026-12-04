@@ -42,6 +42,7 @@ learning/
     dagger.py, merge_datasets.py   # một vòng DAgger (AI lái, thầy sửa), gộp dataset
     eval_policy.py             # chấm trên 774 seed, gộp nhiều checkpoint (trung bình action), ghi replay
     push_dataset.py            # đẩy dataset lên Hugging Face
+    camera_variants.py         # hai góc camera rear (A cũ, B mới), SIM_REAR_CAM=a|b, thư mục riêng theo góc; docs/camera_so_sanh.md
     mini_local.ipynb, mini_smolvla.ipynb   # bản thu nhỏ ACT / SmolVLA chạy ở nhà ~5 phút, chú thích từng dòng
     colab/so101_act_colab.ipynb    # chạy thật trên Colab (ghi, train, DAgger, chấm, SmolVLA, đẩy HF)
 ```

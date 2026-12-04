@@ -36,7 +36,8 @@ FPS = config.CONTROL_FREQ                      # 30 khung hình / giây = số b
                                                # config.PHYSICS_SUBSTEPS). LeRobot dùng số này để biết "1 giây là bao nhiêu khung".
 IMAGE_H, IMAGE_W = 240, 320                    # kích thước ảnh lưu vào dataset. Nhỏ hơn 640x480 gốc để train vừa GPU 4 GB.
                                                # Đổi lại: hộp 4 cm trong camera trước chỉ còn khoảng 6x6 điểm ảnh.
-CAMERAS = {"front": "webcam", "wrist": "arm_cam", "top": "topcam", "rear": "rearcam"}   # tên trong dataset -> tên camera MJCF.
+from .camera_variants import rear_camera_name
+CAMERAS = {"front": "webcam", "wrist": "arm_cam", "top": "topcam", "rear": rear_camera_name()}   # tên trong dataset -> tên camera MJCF. "rear" theo biến SIM_REAR_CAM (a = rearcam, b = rearcam_b).
                                                # front: camera cố định chéo phía trước, đặt xa (hộp 4 cm ~6x6 điểm ảnh);
                                                # wrist: camera gắn cổ tay, đi theo tay (lúc ở home KHÔNG thấy hộp);
                                                # top: camera nhìn thẳng từ trên xuống, thấy cả bàn (hộp ~12x12 điểm ảnh);
