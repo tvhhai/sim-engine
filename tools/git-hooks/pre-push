@@ -1,0 +1,23 @@
+#!/bin/sh
+# Trước khi push: quét các commit sắp đẩy, từ chối nếu commit nào của người viết (không phải upstream) còn dòng "Co-Authored-By".
+# Cho qua commit đã có sẵn ở remote (chỉ xét commit mới), và commit của upstream (Rajat Dandekar).
+# Bỏ qua khẩn cấp: git push --no-verify (không khuyến khích).
+zero=0000000000000000000000000000000000000000
+bad=0
+while read local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue                       # xoá nhánh: không có commit để quét
+    if [ "$remote_sha" = "$zero" ]; then
+        range="$local_sha --not --remotes"                       # nhánh mới: chỉ commit chưa có ở remote nào
+    else
+        range="$remote_sha..$local_sha"
+    fi
+    for c in $(git rev-list $range 2>/dev/null); do
+        if git log -1 --format=%B "$c" | grep -qiE '^[[:space:]]*co-authored-by:'; then
+            if [ "$(git log -1 --format=%an "$c")" = "Rajat Dandekar" ]; then continue; fi
+            echo "pre-push: commit $(git log -1 --format='%h %s' "$c") còn dòng Co-Authored-By." >&2
+            bad=1
+        fi
+    done
+done
+[ "$bad" -eq 0 ] || { echo "pre-push: sửa message (git rebase / filter-branch) rồi push lại." >&2; exit 1; }
+exit 0

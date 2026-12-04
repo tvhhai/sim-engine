@@ -1,0 +1,8 @@
+#!/bin/sh
+# Chặn commit có dòng "Co-Authored-By" (quy tắc của dự án: không thêm Co-Authored-By, xem AGENTS.md).
+# Cài: sh tools/install_git_hooks.sh (đặt core.hooksPath = tools/git-hooks).
+if grep -qiE '^[[:space:]]*co-authored-by:' "$1"; then
+    echo "commit-msg: bỏ dòng 'Co-Authored-By' khỏi commit message (quy tắc dự án)." >&2
+    exit 1
+fi
+exit 0
