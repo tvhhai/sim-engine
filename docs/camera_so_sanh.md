@@ -76,7 +76,15 @@ Quyết định đầu tư thêm GPU dựa vào tiến bộ của SmolVLA B trê
 
 ### 4.4 Chạy Colab
 
-Agent triển khai cần mở rộng phần sinh cảnh, ghi demo, chấm theo ID trong `learning/two_objects.py`, `learning/record_two_objects.py` và nối luồng mới với bộ ghi máy nhà, notebook góc B. Dùng tên dataset, checkpoint và JSON riêng cho bốn vật để tránh nạp lại kết quả hai vật cũ. Sau khi kiểm bốn ván mẫu, chạy các mốc B ở mục 4.2–4.3 và ghi kết quả từng mốc.
+Đã triển khai (05/12/2026): `learning/four_objects.py` (cảnh bốn vật + bộ chấm theo ID), `learning/record_four_objects.py` (ghi 4 lệnh mỗi bố cục), `record_cam_local --what four`, `Ctx.record_four_parts` và notebook góc B. Tên riêng: dataset `so101_four_rearwrist`, gộp `so101_bbv2_four`, checkpoint `smolvla_four_colab`, JSON `four20_b_*` / `four30_b_*`, nên không lẫn kết quả hai vật cũ.
+
+- **Bốn vật:** hộp đỏ, bóng đỏ, hộp **xanh lá**, bóng **xanh lá** (`#e5484d`, `#2ea043`). Lệnh "xanh" được làm bằng màu xanh LÁ vì bát màu xanh dương (`#3366d9`): vật xanh dương vào bát sẽ khó thấy. Muốn đổi màu/tên thì sửa `COLORS`.
+- **Bố cục:** 4 vị trí trong bán kính 35 cm, cách nhau >= `MIN_SEPARATION`, cách bát >= `BOX_BOWL_CLEARANCE`; 4 ID được hoán vị theo seed. Cùng bố cục chạy 4 lượt cùng trạng thái đầu, chỉ đổi chữ lệnh.
+- **Chấm:** ĐẠT khi đúng vật yêu cầu vào bát **và không vật nào khác vào bát**; ghi thêm `chosen` (vật gần đầu kẹp nhất lúc khép). Báo số bố cục cả 4 lệnh chọn đúng và số bố cục ra 4 vật khác nhau.
+- **Thử nghiệm:** thầy làm đúng cả 4 lệnh ở seed 8000-8002 (12/12); quét 8003-8018: 64/64 ĐẠT, 0 hỏng (đang quét tiếp tới 8042). Ván mẫu seed 8000: chỉ vật mục tiêu dịch chuyển, ảnh rear/wrist đã xem.
+- **Ngân sách:** 800 ván bốn vật (200 bố cục x 4 lệnh) thay cho 400 ván hai vật. Chấm nhanh 9000-9009 (40 lượt), xác nhận 9100-9129 (120 lượt). ACT vẫn dùng 1.000 ván một vật.
+
+Sau khi ghi xong: tải `D:/vla/cam_b/datasets/*.zip` lên Drive `MyDrive/vla/cam_b/datasets/`, rồi chạy notebook; chạy các mốc B ở mục 4.2-4.3 và ghi kết quả từng mốc.
 
 ### 4.5 Lịch sử notebook cho phiên bản hai vật (2026-12-04 tối)
 
@@ -117,7 +125,7 @@ Ghi demo góc B làm ở máy nhà (`learning/record_cam_local.py`), rồi tải
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
 - [x] Notebook `so101_cam_b_colab.ipynb` + `colab_common.py` (đã kiểm cú pháp Python / bash, chưa chạy trên Colab).
 - [x] Cập nhật notebook và bộ chấm cho phiên bản hai vật (mục 4.5): chấm ACT xen kẽ, LR SmolVLA 20k dừng ở 5k, kiểm demo, bộ xác nhận 9100-9149, `log_milestone`; chưa chạy trên Colab.
-- [ ] Triển khai bộ ghi và bộ chấm bốn vật theo mục 4.4, kiểm bốn ván mẫu trên CPU.
+- [x] Bộ ghi và bộ chấm bốn vật (mục 4.4), kiểm ván mẫu và quét thầy trên CPU.
 - [ ] Hoàn tất 1.000 demo một vật dùng chung và 800 demo bốn vật cho SmolVLA B.
 - [ ] ACT từ đầu **góc B**, mốc 5k / 10k / 20k / 30k, chấm s200 (ACT A không train lại, dùng mốc cũ, xem 4.7).
 - [ ] SmolVLA B trên L4, chấm 2,5k và 5k, áp dụng bảng quyết định mục 4.3.
