@@ -6,8 +6,9 @@ import type { MjCamera } from "../types";
 /** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam">` trong assets/so101_real_scene.xml. */
 export type CamPose = { x: number; y: number; z: number; yaw: number; tilt: number; fov: number };
 
-// Giá trị hiện tại trong MJCF: pos="0.05 -0.31 1.07", nhìn xuống 68,6° (xyaxes "1 0 0 0 0.9309 0.3652"), fovy 55
-export const REAR_CAM_DEFAULT: CamPose = { x: 0.05, y: -0.31, z: 1.07, yaw: 0, tilt: 68.58, fov: 55 };   // 68,58° = atan2(0,9309; 0,3652)
+// Giá trị hiện tại trong MJCF (từ 2026-12-04): pos="-0.14 -0.31 0.98", xoay Z -27°, nhìn xuống 68,6° (xyaxes "0.891 -0.454 0 0.4226 0.8295 0.3652"), fovy 56
+// Bản trước: pos="0.05 -0.31 1.07", yaw 0, fovy 55 (mọi dataset / checkpoint rear trước ngày này dùng góc đó)
+export const REAR_CAM_DEFAULT: CamPose = { x: -0.14, y: -0.31, z: 0.98, yaw: -27, tilt: 68.58, fov: 56 };   // 68,58° = acos(0,3652); yaw -27° = atan2(-0,454; 0,891)
 
 const rad = (d: number) => (d * Math.PI) / 180;
 

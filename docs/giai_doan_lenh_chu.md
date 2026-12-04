@@ -73,7 +73,7 @@ Mục đích: tách "chọn vật" khỏi "gắp vật". Mỗi (bố cục, lệ
 
 ## Camera và phần cứng thật (ghi chú, chưa áp dụng vào MJCF)
 
-- `rearcam` hiện tại: pos (0,05; -0,31; 1,07), cúi 68,6 độ, fovy 55. Hộp 4 cm khoảng 12-15 px ở ảnh 320x240.
+- `rearcam` hiện tại (từ 2026-12-04): pos (-0,14; -0,31; 0,98), xoay Z -27°, cúi 68,6 độ, fovy 56. Hộp 4 cm khoảng 13-15 px ở ảnh 320x240; hộp trọn trong khung (lề 10 px) 714/774 seed (camera cũ 726/774). **Mọi dataset / checkpoint `rear` ghi trước ngày này dùng góc cũ (pos (0,05; -0,31; 1,07), fovy 55) và không dùng được với camera mới.**
 - Ứng viên 1 (nhìn ngược từ phía trước, cao 0,39 m trên bàn): `pos="0 0.28 0.81" xyaxes="-1 0 0 0 -0.866 0.5" fovy="62"`: cúi 60 độ, vùng bàn thấy từ y +0,29 tới -0,42; tầm với tối đa y = +0,27 sát mép dưới ảnh, nửa sau vùng gắp ngoài khung.
 - Ứng viên 2 (sau đế, cao 0,58 m trên bàn): `pos="-0.07 -0.25 1" xyaxes="0.9272 -0.3746 0 0.3601 0.8913 0.2756" fovy="55"`: cúi ~74 độ, xoay Z ~-22 độ. Đo trên MuJoCo: viền vùng gắp trong ảnh 43/46 điểm, hộp trong ảnh 57/60 seed, giống camera hiện tại; hộp to hơn ~12-15%. Chưa chứng minh rõ hơn.
 - Trang Witmotion (SO-ARM101 Kit Pro, 245 USD): 6 DOF, ~1,0 kg, tầm với ~280 mm, lặp lại +-0,5 mm, 12 V, USB/Serial, servo Feetech STS3215. **Không có thông số camera** (FOV, độ phân giải, vị trí gắn). Vùng gắp sim (r tới 0,42 m) lớn hơn tầm với 280 mm của hãng: cần đo lại tầm với thật rồi thu hẹp `PICK_GREEN`. FOV thật chưa biết: cần mã camera hoặc đo bằng thước ở khoảng cách đã biết (4:3: `fovy = 2*atan(0,6*tan(DFOV/2))`).

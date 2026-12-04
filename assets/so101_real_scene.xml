@@ -106,7 +106,7 @@
          nhìn thẳng về phía trước, chúc xuống 68,6° (nhìn vào điểm (0,05; -0,055; 0,42)), fovy 55 như webcam thường. Khung chọn để mép
          xa của bàn sát cạnh trên ảnh (gần như không thấy nền ngoài bàn). Ảnh 320x240: thấy hộp ở 97 % bộ 774 seed (thiếu vài seed sát
          hai góc bàn sau đế), hộp 4 cm ~12-15 điểm ảnh (topcam ~12). -->
-    <camera name="rearcam" pos="0.05 -0.31 1.07" xyaxes="1 0 0 0 0.9309 0.3652" fovy="55"/>
+    <camera name="rearcam" pos="-0.14 -0.31 0.98" xyaxes="0.891 -0.454 0 0.4226 0.8295 0.3652" fovy="56"/>
 
     <body name="table" pos="0 0 0.2">
       <geom name="table_top" type="box" size="0.45 0.40 0.02" pos="0 0 0.20" material="wood_mat" contype="1" conaffinity="1" mass="10"/>

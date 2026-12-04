@@ -8,7 +8,7 @@ Danh sách kiểm trước khi đưa checkpoint ACT (camera `rear` + cổ tay, `
 |---|---|---|
 | Tần số điều khiển | 30 Hz (đo thực 31,25 Hz) | `config.CONTROL_FREQ`, `sim_setup.FPS` |
 | Quan sát | 6 số state: `shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper` + 2 ảnh | `sim_setup.STATE_NAMES` |
-| Camera `rear` | gắn sau đế, nhìn xuống bàn; vị trí (0,05; -0,31; 1,07) m, fov dọc 55 độ; hộp chỉ chiếm khoảng 12-15 điểm ảnh | `assets/*.xml` (`rearcam`), `sim_setup.CAMERAS` |
+| Camera `rear` | gắn sau đế, nhìn xuống bàn; vị trí (-0,14; -0,31; 0,98) m, xoay Z -27°, cúi 68,6°, fov dọc 56 độ (từ 2026-12-04; trước đó (0,05; -0,31; 1,07), fov 55); hộp chiếm khoảng 13-15 điểm ảnh | `assets/*.xml` (`rearcam`), `sim_setup.CAMERAS` |
 | Camera cổ tay | `arm_cam`, đi theo tay, lúc ở home không thấy hộp | `sim_setup.CAMERAS` |
 | Ảnh vào mạng | 240 x 320, uint8, ba kênh | `sim_setup.IMAGE_H, IMAGE_W` |
 | Action | 6 số trong [-1, 1] (mạng) -> 7 số cho env (kẹp lặp hai lần) | `sim_setup.to_env_action` |
