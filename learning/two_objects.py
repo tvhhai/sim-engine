@@ -125,10 +125,10 @@ def teacher_step_fn():
     return step
 
 
-def policy_step_fn(path, device):
+def policy_step_fn(path, device, n_action_steps=None):
     """Mạng LeRobot (SmolVLA / ACT) làm step_fn; nạp một lần. Đặt `step.command` (câu lệnh chữ) và gọi `step.reset()` trước mỗi lượt."""
     from . import eval_policy as ev
-    member = ev.load_policy(path, device)
+    member = ev.load_policy(path, device, n_action_steps)
     cameras, env_state = ev.camera_spec(member)
 
     def step(env, obs):
@@ -148,6 +148,7 @@ def main():
     parser.add_argument("--teacher", action="store_true", help="dùng thầy viết tay (kiểm cảnh và bộ chấm)")
     parser.add_argument("--policy", help="thư mục pretrained_model của SmolVLA / ACT")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--n-action-steps", type=int, default=None, help="SmolVLA 30k được chấm với 10")
     parser.add_argument("--layouts", default="A,B", help="tên bố cục cố định, cách nhau dấu phẩy")
     parser.add_argument("--seeds", default=None, help="thay bố cục cố định bằng bố cục theo seed, vd 7000,7001")
     parser.add_argument("--out", default=None)
@@ -156,7 +157,7 @@ def main():
         raise SystemExit("chọn đúng một trong --teacher hoặc --policy")
     layouts = {f"seed{s}": layout_for_seed(int(s)) for s in args.seeds.split(",")} if args.seeds else {n: fixed_layout(n) for n in args.layouts.split(",")}
     rows = []
-    policy_fn = None if args.teacher else policy_step_fn(args.policy, args.device)
+    policy_fn = None if args.teacher else policy_step_fn(args.policy, args.device, args.n_action_steps)
     for name, layout in layouts.items():
         for target in ("box", "ball"):
             if args.teacher:
