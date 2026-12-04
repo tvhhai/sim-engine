@@ -1,0 +1,247 @@
+{
+ "8000": {
+  "margin_px": 42,
+  "box_xy": [
+   -0.34345136146780925,
+   -0.09591411542536282
+  ],
+  "ball_xy": [
+   0.18498788658054813,
+   0.04156569903012022
+  ],
+  "box": {
+   "ok": true,
+   "steps": 156,
+   "moved_cm": {
+    "box": 22.7,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 174,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 33.1
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8001": {
+  "margin_px": 36,
+  "box_xy": [
+   0.01908822689941593,
+   0.14975557774859968
+  ],
+  "ball_xy": [
+   0.18498788658054813,
+   0.04156569903012022
+  ],
+  "box": {
+   "ok": true,
+   "steps": 138,
+   "moved_cm": {
+    "box": 22.1,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 174,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 33.1
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8002": {
+  "margin_px": 42,
+  "box_xy": [
+   -0.14179703367688173,
+   -0.10604277011535003
+  ],
+  "ball_xy": [
+   0.18498788658054813,
+   0.04156569903012022
+  ],
+  "box": {
+   "ok": true,
+   "steps": 137,
+   "moved_cm": {
+    "box": 11.0,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 174,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 33.1
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8105": {
+  "margin_px": 14,
+  "box_xy": [
+   0.3221029675891663,
+   -0.25629008946527515
+  ],
+  "ball_xy": [
+   -0.17965547665079826,
+   -0.2151026842138363
+  ],
+  "box": {
+   "ok": true,
+   "steps": 266,
+   "moved_cm": {
+    "box": 52.5,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 153,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 23.7
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8112": {
+  "margin_px": 16,
+  "box_xy": [
+   -0.3313957650196501,
+   -0.2469207465535094
+  ],
+  "ball_xy": [
+   -0.17651855676741757,
+   0.1010308838892002
+  ],
+  "box": {
+   "ok": true,
+   "steps": 180,
+   "moved_cm": {
+    "box": 30.8,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 122,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 10.7
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8091": {
+  "margin_px": 19,
+  "box_xy": [
+   -0.3157908462992407,
+   -0.24978529303337255
+  ],
+  "ball_xy": [
+   0.20651091635846494,
+   -0.03892413903610188
+  ],
+  "box": {
+   "ok": true,
+   "steps": 181,
+   "moved_cm": {
+    "box": 30.2,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 190,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 36.6
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ },
+ "8132": {
+  "margin_px": 20,
+  "box_xy": [
+   0.19686157925241154,
+   0.13115729025513248
+  ],
+  "ball_xy": [
+   -0.042353882616417475,
+   0.15441963918232401
+  ],
+  "box": {
+   "ok": true,
+   "steps": 188,
+   "moved_cm": {
+    "box": 36.6,
+    "ball": 0.0
+   },
+   "in_bowl": {
+    "box": true,
+    "ball": false
+   }
+  },
+  "ball": {
+   "ok": true,
+   "steps": 123,
+   "moved_cm": {
+    "box": 0.0,
+    "ball": 18.1
+   },
+   "in_bowl": {
+    "box": false,
+    "ball": true
+   }
+  }
+ }
+}

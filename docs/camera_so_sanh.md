@@ -87,6 +87,23 @@ Notebook `learning/colab/so101_cam_b_colab.ipynb` hiện xếp các lượt ch�
 - **Ghi mốc:** `log_milestone(...)` ghi một dòng JSON (góc, phiên bản dữ liệu, seed, checkpoint, giờ GPU, đường dẫn JSON, số liệu, quyết định) vào `cam_b/report/milestones.jsonl`; sau đó điền bảng mục 5 và cập nhật file này.
 - **Thống kê chuẩn hoá:** SmolVLA B fine-tune từ `smolvla_base` nên không có thống kê cũ để giữ; kiểm ở bước 0 chỉ áp dụng khi mở nhánh fine-tune từ checkpoint của chính mình sang dataset mới (`stats_tools.py`).
 
+### 4.6 Kiểm demo góc B trước khi thuê GPU (2026-12-04, CPU, máy nhà)
+
+`python -m sim_engine.learning.cam_demo_check` (script `learning/cam_demo_check.py`): với mỗi bố cục, thầy `ScriptedPolicyFinal` làm **cả hai lệnh** từ cùng cảnh, camera `rear` = `rearcam_b` (`SIM_REAR_CAM=b`) + `wrist`; ra ảnh ghép (6 khung đều nhau, rear trên, wrist dưới), video mp4 (rear | wrist) và `report.json`. Bố cục: 3 bố cục thường (8000-8002) và 4 bố cục có vật **gần mép ảnh nhất** trong 200 bố cục train (8105, 8112, 8091, 8132; lề 14-20 px so với 36-42 px ở bố cục thường). Đầy đủ ở `D:/vla/cam_b/report/demo_check/` (14 video, ~20 MB); hai ảnh mẫu và `report.json` ở `docs/image/cam_b_check/`.
+
+| Kiểm | Kết quả |
+|---|---|
+| Ảnh `rear` đúng góc B | Có: bố cục thấy cánh tay ở bên phải, bát bên trái, bàn trải chéo; khác ảnh góc A (cánh tay lệch phải, bàn nghiêng) |
+| Ảnh `wrist` đúng luồng | Có: lúc xuất phát chỉ thấy bàn (hộp chưa vào tầm nhìn, như góc A), rồi thấy vật giữa hai hàm, rồi bát khi mang; nhận biết hộp vuông và bóng tròn rõ |
+| Nhãn lệnh khớp vật thầy gắp | **14/14 ván đạt**; ở mỗi ván chỉ **vật được yêu cầu dịch ngang** (hộp 11-53 cm, bóng 11-37 cm) và nằm trong bát, vật kia dịch 0,0 cm và không vào bát |
+| Cùng bố cục, khác lệnh | Cả hai ván đều bắt đầu từ cùng khung đầu (cùng vị trí hộp / bóng / bát), thầy đi về hai hướng khác nhau theo lệnh |
+| Bố cục biên | 8105: hộp ở mép phải ảnh, vẫn trọn trong khung (lề 14 px); lúc thầy đi tới, **cánh tay che hộp** ở khung giữa (t≈52); các bố cục biên còn lại (8112, 8091, 8132) cũng đạt cả hai lệnh |
+
+Lưu ý còn lại:
+- Cánh tay che vật ở một số khung khi tiếp cận (camera sau đế nhìn chéo): đúng với cả hai góc; wrist bù lúc khép.
+- Seed biên **ngoài khung** (hộp bị cắt) không nằm trong 200 bố cục train hai vật vì lề nhỏ nhất là 14 px; chúng chỉ xuất hiện ở bộ một vật (seed 133, 2486 ...: cắt ở mép). Nếu muốn kiểm kỹ hơn cho bộ một vật, chạy script trên seed biên của `layout` một vật.
+- Chưa so ảnh ghép cạnh nhau góc A với góc B ở cùng bố cục; muốn thì chạy script với `SIM_REAR_CAM=a`.
+
 ## 5. Trạng thái và việc dở
 
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
