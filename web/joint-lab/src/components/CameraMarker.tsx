@@ -1,11 +1,12 @@
-import { Line } from "@react-three/drei";
+import { Html, Line } from "@react-three/drei";
 import { useMemo } from "react";
+import type { MjCamera } from "../types";
 
 /** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam">` trong assets/so101_real_scene.xml. */
 export type CamPose = { x: number; y: number; z: number; yaw: number; tilt: number; fov: number };
 
 // Giá trị hiện tại trong MJCF: pos="0.05 -0.31 1.07", nhìn xuống 68,6° (xyaxes "1 0 0 0 0.9309 0.3652"), fovy 55
-export const REAR_CAM_DEFAULT: CamPose = { x: 0.05, y: -0.31, z: 1.07, yaw: 0, tilt: 68.6, fov: 55 };
+export const REAR_CAM_DEFAULT: CamPose = { x: 0.05, y: -0.31, z: 1.07, yaw: 0, tilt: 68.58, fov: 55 };   // 68,58° = atan2(0,9309; 0,3652)
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
@@ -37,11 +38,31 @@ export function camMjcf(p: CamPose, name = "rearcam") {
   return `<camera name="${name}" pos="${f([p.x, p.y, p.z])}" xyaxes="${f(right)} ${f(up)}" fovy="${+p.fov.toFixed(1)}"/>`;
 }
 
-/** Vẽ camera trong cảnh: thân hộp nhỏ + hình chóp tầm nhìn (tỉ lệ 4:3 như ảnh 320x240) kéo tới mặt bàn. */
-export function CameraMarker({ pose, color = "#ffd35a", tableZ = 0.42 }: { pose: CamPose; color?: string; tableZ?: number }) {
+/** Camera MuJoCo (từ snapshot.cameras) -> khung trục world: R là xmat hàng-trước, cột 0 = right, cột 1 = up, cột 2 = back. */
+export function mjFrame(c: MjCamera) {
+  const col = (j: number): [number, number, number] => [c.R[j], c.R[3 + j], c.R[6 + j]];
+  const back = col(2);
+  return { eye: c.p, right: col(0), up: col(1), forward: back.map((v) => -v) as [number, number, number], fov: c.fovy };
+}
+
+/** Camera MJCF vẽ lên cảnh 3D, kèm nhãn tên. */
+export function MjCameraMarker({ cam, color, label }: { cam: MjCamera; color: string; label?: string }) {
+  return <Frustum frame={mjFrame(cam)} color={color} label={label ?? cam.name} />;
+}
+
+/** Camera đang chỉnh trong Lab (CamPose). */
+export function CameraMarker({ pose, color = "#ffd35a", tableZ = 0.42, label }: { pose: CamPose; color?: string; tableZ?: number; label?: string }) {
+  const { right, up, forward } = camAxes(pose);
+  return <Frustum frame={{ eye: [pose.x, pose.y, pose.z], right, up, forward, fov: pose.fov }} color={color} tableZ={tableZ} label={label} />;
+}
+
+type Frame = { eye: [number, number, number]; right: number[]; up: number[]; forward: number[]; fov: number };
+
+/** Thân hộp nhỏ + hình chóp tầm nhìn (tỉ lệ 4:3 như ảnh 320x240) kéo tới mặt bàn. */
+function Frustum({ frame, color, tableZ = 0.42, label }: { frame: Frame; color: string; tableZ?: number; label?: string }) {
   const geo = useMemo(() => {
-    const { right, up, forward } = camAxes(pose);
-    const eye: [number, number, number] = [pose.x, pose.y, pose.z];
+    const { right, up, forward, eye } = frame;
+    const pose = { z: eye[2], fov: frame.fov };
     // độ dài tia tới mặt bàn (nếu nhìn lên thì dùng 0,6 m)
     const L = forward[2] < -0.05 ? Math.min(1.6, (pose.z - tableZ) / -forward[2]) : 0.6;
     const hh = Math.tan(rad(pose.fov) / 2) * L, hw = hh * (4 / 3);
@@ -49,9 +70,14 @@ export function CameraMarker({ pose, color = "#ffd35a", tableZ = 0.42 }: { pose:
       [0, 1, 2].map((i) => eye[i] + forward[i] * L + right[i] * sx * hw + up[i] * sy * hh) as [number, number, number];
     const c = [at(-1, 1), at(1, 1), at(1, -1), at(-1, -1)];
     return { eye, c, ray: [eye, at(0, 0)] as [number, number, number][] };
-  }, [pose, tableZ]);
+  }, [JSON.stringify(frame), tableZ]);
   return (
     <group>
+      {label && (
+        <Html position={[geo.eye[0], geo.eye[1], geo.eye[2] + 0.05]} center style={{ pointerEvents: "none" }}>
+          <span style={{ color, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", textShadow: "0 0 3px #000" }}>{label}</span>
+        </Html>
+      )}
       <mesh position={geo.eye} renderOrder={20}>
         <boxGeometry args={[0.03, 0.03, 0.03]} />
         <meshBasicMaterial color={color} depthTest={false} />

@@ -61,6 +61,8 @@ export default function LabScreen() {
   // Camera rear để chỉnh thử: chỉ là khung vẽ trong 3D, chưa ghi vào MJCF (xem panel "Camera rear")
   const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-cam", defaultValue: REAR_CAM_DEFAULT });
   const [showCam, setShowCam] = useState(true);
+  const [showMjCams, setShowMjCams] = useState(true);   // khung các camera khai báo trong MJCF (webcam, topcam, rearcam, arm_cam)
+  const [previewCam, setPreviewCam] = useState("edit");  // camera đang xem ảnh: "edit" = rear đang chỉnh, hoặc tên camera MJCF
   const setCamField = (k: keyof CamPose) => (v: string | number) => setCam({ ...cam, [k]: Number(v) || 0 });
   const topView = useMemo(() => scene && meta && model ? labTopView(scene, snapshot, model, {
     region: meta.pick_region, stop: meta.unreachable_region, scan: meta.pick_scan,
@@ -74,6 +76,8 @@ export default function LabScreen() {
       </div>
     );
   const showScene = visible.map;
+  const mjCam = snapshot?.cameras?.find((c) => c.name === previewCam);
+  const previewSensor = mjCam ? { p: mjCam.p, R: mjCam.R, fovy: mjCam.fovy } : camSensor(cam);
   // Vùng gắp xanh / hỗn hợp / đỏ và điểm quét, cùng dữ liệu với replay (server /meta)
   const zones = {
     region: meta.pick_region,
@@ -209,6 +213,7 @@ export default function LabScreen() {
                     bowlColor={scene.bowl.color}
                     ee={snapshot.ee}
                     camMarker={showCam ? cam : undefined}
+                    mjCameras={showMjCams ? snapshot.cameras : undefined}
                     selected={selected}
                     onSelect={setSelected}
                     onMove={(id, p) => move(id, p[0], p[1], p[2])}
@@ -413,7 +418,8 @@ export default function LabScreen() {
             badge="Chỉnh thử"
             tools={
               <Group gap="xs">
-                <label className="xy-region-toggle"><input type="checkbox" checked={showCam} onChange={(e) => setShowCam(e.currentTarget.checked)} /> Hiện</label>
+                <label className="xy-region-toggle"><input type="checkbox" checked={showCam} onChange={(e) => setShowCam(e.currentTarget.checked)} /> Đang chỉnh</label>
+                <label className="xy-region-toggle"><input type="checkbox" checked={showMjCams} onChange={(e) => setShowMjCams(e.currentTarget.checked)} /> Camera MJCF</label>
                 <Button size="compact-sm" variant="subtle" color="gray" leftSection={<RotateCcw size={14} />} onClick={() => setCam(REAR_CAM_DEFAULT)}>
                   Về MJCF
                 </Button>
@@ -421,6 +427,17 @@ export default function LabScreen() {
             }
           >
             <Stack p="sm" gap="xs">
+              <Select
+                size="xs"
+                label="Xem ảnh từ camera"
+                value={previewCam}
+                onChange={(v) => setPreviewCam(v || "edit")}
+                allowDeselect={false}
+                data={[
+                  { value: "edit", label: "rear (đang chỉnh bên dưới)" },
+                  ...(snapshot?.cameras ?? []).map((c) => ({ value: c.name, label: `${c.name} (MJCF${c.body !== "world" ? `, gắn ${c.body}` : ""})` })),
+                ]}
+              />
               {snapshot && (
                 <div className="cam-preview">
                   <SceneView
@@ -433,10 +450,13 @@ export default function LabScreen() {
                     bowlOrigin={[0, 0, 0]}
                     bowlColor={scene.bowl.color}
                     ee={snapshot.ee}
-                    sensor={camSensor(cam)}
-                    sensorLabel="Camera rear"
+                    sensor={previewSensor}
+                    sensorLabel={previewCam === "edit" ? "rear (đang chỉnh)" : previewCam}
+                    zones={zones}
+                    region={meta.pick_region}
+                    showRegion={showRegion}
                   />
-                  <Text size="xs" c="dimmed">Ảnh nhìn từ camera (xem trước bằng Three.js, tỉ lệ 4:3 như ảnh train; màu và ánh sáng của MuJoCo hơi khác).</Text>
+                  <Text size="xs" c="dimmed">Ảnh nhìn từ camera (xem trước bằng Three.js, tỉ lệ 4:3 như ảnh train; màu và ánh sáng của MuJoCo hơi khác). Vùng gắp: xanh = gắp được, vàng = hỗn hợp, đỏ = ngoài tầm (bật/tắt bằng "Vùng gắp" ở tab Đặt cảnh).</Text>
                 </div>
               )}
               <Group grow>

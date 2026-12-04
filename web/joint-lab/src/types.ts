@@ -82,7 +82,10 @@ export type Snapshot = {
   contacts: { a: string; b: string; pen_mm: number }[];
   tilt: number;
   clearance_mm: Record<string, number>;
+  /** Mọi camera trong MJCF (vị trí world thật; R hàng-trước, cột = right, up, back). */
+  cameras?: MjCamera[];
 };
+export type MjCamera = { name: string; p: Vec3; R: number[]; fovy: number; body: string };
 export type BowlGeom = { type: string; pos: Vec3; size: Vec3; yaw: number };
 export type Meta = {
   home: Partial<Pose>;

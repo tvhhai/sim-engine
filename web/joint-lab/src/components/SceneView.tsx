@@ -24,6 +24,7 @@ import type {
   ReplayViewState,
   SensorCamera,
   ViewCamera,
+  MjCamera,
   Region,
   PlaybackSample,
 } from "../types";
@@ -32,8 +33,11 @@ import { tableBounds } from "../zones";
 import type { PickZones } from "../zones";
 import { SmoothPose } from "./SmoothPose";
 import { BASE_ORIGIN } from "../studio/coordinates";
-import { CameraMarker } from "./CameraMarker";
+import { CameraMarker, MjCameraMarker } from "./CameraMarker";
 import type { CamPose } from "./CameraMarker";
+
+// Màu khung từng camera MJCF trong cảnh 3D (camera đang chỉnh là vàng)
+const MJ_CAM_COLORS: Record<string, string> = { webcam: "#6cb6ff", topcam: "#56d364", rearcam: "#f778ba", arm_cam: "#ffa657" };
 
 const Robot = memo(function Robot({
   model,
@@ -220,6 +224,7 @@ export function SceneView({
   sensor,
   onOrbit,
   camMarker,
+  mjCameras,
   sensorLabel = "Camera cổ tay",
   lines,
   target,
@@ -247,6 +252,7 @@ export function SceneView({
   sensor?: SensorCamera;
   onOrbit?: (view: ViewCamera) => void;
   camMarker?: CamPose;
+  mjCameras?: MjCamera[];
   sensorLabel?: string;
   lines?: ReplayViewState["lines"];
   target?: Vec3 | null;
@@ -312,9 +318,11 @@ export function SceneView({
         {!sensor && <TableGrid origin={origin} bounds={table} />}
         {!sensor && <RadiusRuler origin={origin} bounds={table} />}
         {!sensor && <BaseAxes origin={origin} />}
-        {!sensor && camMarker && <CameraMarker pose={camMarker} />}
-        {!sensor && showRegion && zones && <PickZones3D zones={zones} bounds={table} />}
-        {!sensor && region && showRegion && <ReachBoundary region={region} />}
+        {!sensor && camMarker && <CameraMarker pose={camMarker} label="rear (đang chỉnh)" />}
+        {!sensor && mjCameras?.map((c) => <MjCameraMarker key={c.name} cam={c} color={MJ_CAM_COLORS[c.name] ?? "#9aa7b0"} />)}
+        {/* Vùng gắp vẽ cả trong ảnh camera (sensor) khi Lab truyền zones: xem vùng gắp nằm đâu trong ảnh model thấy */}
+        {showRegion && zones && <PickZones3D zones={zones} bounds={table} />}
+        {region && showRegion && <ReachBoundary region={region} />}
         {!sensor &&
           lines
             ?.filter((line) => line.points.length > 1)

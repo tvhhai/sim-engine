@@ -257,6 +257,11 @@ class Lab:
             "contacts": contacts, "touch": {k: sorted(v) for k, v in touch.items()},
             "clearance_mm": {k: round(v * 1000, 1) for k, v in clearance.items()},
             "bowl": [float(v) for v in d.xpos[self.bowl]],
+            # Mọi camera khai báo trong MJCF, vị trí / hướng THẬT trong world (cam_xmat: cột = right, up, back; camera nhìn theo -back).
+            # arm_cam gắn ở cổ tay nên đổi theo tư thế tay; webcam / topcam / rearcam cố định.
+            "cameras": [{"name": mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_CAMERA, i), "p": d.cam_xpos[i].round(5).tolist(),
+                         "R": d.cam_xmat[i].round(5).tolist(), "fovy": float(m.cam_fovy[i]),
+                         "body": self.bname(m.cam_bodyid[i])} for i in range(m.ncam)],
         }
 
     # ---------- IK (độc lập với policy, để thử công thức) ----------
