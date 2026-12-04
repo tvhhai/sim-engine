@@ -63,6 +63,16 @@ class Ctx:
                 f'for K in $(seq 0 {parts - 1}); do [ -d {self.D}/{name}_p$K ] || exit 1; done',
                 self.merge(name, [f'{name}_p{k}' for k in range(parts)])]
 
+    def record_two_parts(self, name, layouts=200, parts=10, seed0=8000, cameras='rear,wrist'):
+        """Ghi `layouts` bố cục hai vật (mỗi bố cục tối đa 2 ván: lệnh hộp + lệnh bóng) thành `parts` phần chạy song song; phần k dùng seed seed0+k bước `parts`."""
+        per = layouts // parts
+        one = (f'g() {{ P={self.D}/{name}_p$1; [ -d $P ] && return 0; rm -rf $P.tmp; python -m sim_engine.learning.record_two_objects --layouts {per} '
+               f'--seed-start $(({seed0} + $1)) --seed-step {parts} --root $P.tmp --repo-id local/{name}_p$1 --cameras {cameras} '
+               f'> /content/rec_{name}_p$1.log 2>&1 && mv $P.tmp $P; }}')
+        return [one, 'export -f g', f'seq 0 {parts - 1} | xargs -P $(nproc) -I KK bash -c "g KK"',
+                f'for K in $(seq 0 {parts - 1}); do [ -d {self.D}/{name}_p$K ] || exit 1; done',
+                self.merge(name, [f'{name}_p{k}' for k in range(parts)])]
+
     # ---- train / chấm ----
     def train(self, cfg, out, ds, extra=''):
         """Train theo YAML `cfg`; đã có checkpoint đầy đủ thì train tiếp từ cái mới nhất (Colab ngắt máy vẫn nối lại được)."""
@@ -75,3 +85,8 @@ class Ctx:
     def ev(self, name, cmd):
         """Chạy `cmd` (lệnh chấm, đã có --out) nếu chưa có file kết quả eval/<name>.json."""
         return f'[ -f {self.E}/{name}.json ] || {cmd}'
+
+    def eval_act(self, tag, ck, kind, seeds='2500-2699'):
+        """Chấm một checkpoint ACT trên `seeds` (mặc định s200, 2500-2699) cho hộp (kind=box) hoặc bóng (kind=sphere) -> eval/s200_<tag>_<kind>.json."""
+        k = '' if kind == 'box' else ' --kind sphere'
+        return self.ev(f's200_{tag}_{kind}', f'python -m sim_engine.learning.eval_policy --policy {ck} --seeds {seeds}{k} --name {tag}_{kind} --out {self.E}/s200_{tag}_{kind}.json')

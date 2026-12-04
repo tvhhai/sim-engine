@@ -42,21 +42,32 @@ Không có dòng nào trong số đo thể hiện góc B tốt hơn về chất 
 - **Hàm Colab:** `learning/colab/colab_common.py` (`Ctx(variant)`: `bg`, `unzip`, `merge`, `upload`, `record_parts`, `train`, `ev`). Notebook góc B: `learning/colab/so101_cam_b_colab.ipynb`.
 - **Camera `wrist`:** không đổi giữa hai góc.
 
-## 4. Kế hoạch so sánh
+## 4. Kế hoạch so sánh (cập nhật 2026-12-04 tối)
 
-1. **Ghi demo góc B** (CPU, T4 đủ): 500 hộp + 500 bóng một vật + 50 ván hai vật, camera `rear,wrist`.
-2. **Train SmolVLA 5k bước từ `lerobot/smolvla_base`** trên dữ liệu góc B (cần L4: batch 16 ≈ 16,5 GB, T4 15 GB không đủ). Điểm đối chiếu góc A: SmolVLA 5k ≈ 20k trên cảnh hai vật (đều 0-1/20 đạt), nên 5k là đủ để thấy khác biệt.
-3. **Chấm 20 lượt hai vật** (seed 9000-9009 x 2 lệnh, `--n-action-steps 10`) cho 5k góc B; so với góc A: 5k đạt 1/20, 15k và 20k đạt 0/20 (chọn đúng vật 10/20).
-4. Nếu B có dấu hiệu tốt hơn: chấm cảnh một vật (hộp 100 seed validation) và pair probe (thầy / model / model + thầy tiếp quản) để so đoạn khép-giữ-nâng; sau đó mới đáng train ACT và chấm 774 seed.
-5. Chênh dưới nhiễu (±14 ván / 774 seed với ACT; 20 lượt chỉ là chỉ dấu) **không** kết luận được góc nào tốt hơn.
+**Hai mô hình, cả hai góc, cùng công thức:**
+
+| | ACT | SmolVLA (lệnh chữ) |
+|---|---|---|
+| Dữ liệu | 1 000 ván một vật (500 hộp + 500 bóng), `rear,wrist` | 1 000 ván một vật + **400 ván hai vật** (200 bố cục x 2 lệnh) |
+| Train | **từ đầu** (`act_scratch.yaml`, batch 32, lr 3e-5), 30k bước, lưu mỗi 5k | từ `smolvla_base`, batch 16, 5k bước trước (L4) |
+| Mốc | **5k, 10k, 20k, 30k** (≈ 1,1 / 2,2 / 4,5 / 6,7 lượt qua 142k khung) | 5k (rồi 10k, 20k nếu có dấu hiệu) |
+| Máy | T4 đủ (≈ 4,8 giờ / góc; L4 ≈ 1,8 giờ) | cần L4 (batch 16 ≈ 16,5 GB) |
+| Chấm | s200 (2500-2699) hộp + bóng, điểm cân bằng 4 nhóm; 774 seed cho mốc tốt nhất | 20 lượt hai vật (9000-9009 x 2 lệnh) |
+
+- **ACT cũng cần góc B**: ACT là mốc chuẩn của mọi thí nghiệm (hộp 84,2 %, bóng 56,1 % ở góc A), và lỗi chính (khép sai chỗ) cần so ở cả hai mô hình. ACT góc A phải **train lại từ đầu** trên đúng dữ liệu, vì ACT v2 cũ là chuỗi fine-tune nhiều vòng nên không so thẳng được với một lần train từ đầu của góc B.
+- **Bao nhiêu ván là đủ cho các mốc ACT:** 1 000 ván một vật (142 385 khung). Bằng chứng từ góc A: đường cong phẳng từ ~180 ván phục hồi, thêm 500 ván bóng chỉ cải thiện ~450 ván / 774; train từ đầu 500 ván hộp 60k bước chỉ 59-67 %. Nên 1 000 ván là đủ để các mốc 5k-30k cho điểm đọc được và so được; không cần thêm cho phép thử này.
+- **Hai vật: 50 ván là quá ít** (4,8 % dữ liệu, chỉ 25 bố cục khác nhau). Thực tế hay làm: (1) giữ các tác vụ **cân bằng** trong batch (không để một lệnh chiếm 95 %), (2) dữ liệu nhiều biến thể bố cục cho mỗi lệnh (hướng dẫn LeRobot nêu khoảng 50 ván cho mỗi biến thể), (3) huấn luyện từng giai đoạn: học kỹ năng gắp trên dữ liệu một vật rồi fine-tune thêm dữ liệu hai vật có lệnh, hoặc trộn cả hai từ đầu nhưng lấy mẫu lại phần hiếm. Ở đây chọn **200 bố cục = 400 ván (≈ 29 % của 1 400)**, trộn cùng dữ liệu một vật; nếu 5k chưa đọc được lệnh thì thử lấy mẫu lại (x2-x3) phần hai vật hoặc fine-tune tiếp từ checkpoint 5k chỉ trên hai vật.
+- Phép so sánh hai vật **chỉ có thể công bằng khi góc A cũng có 400 ván hai vật**; nếu B ra kết quả đọc được lệnh trước thì ghi 400 ván hai vật cho góc A (CPU) rồi train SmolVLA A cùng cấu hình.
+- Chênh dưới nhiễu (±14 ván / 774 seed với ACT; 20 lượt chỉ là chỉ dấu) **không** kết luận được góc nào tốt hơn.
 
 ## 5. Trạng thái và việc dở
 
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
 - [x] Notebook `so101_cam_b_colab.ipynb` + `colab_common.py` (đã kiểm cú pháp Python / bash, chưa chạy trên Colab).
-- [ ] Ghi demo góc B (cần runtime Colab).
-- [ ] Train SmolVLA 5k góc B (cần L4).
-- [ ] Chấm 20 lượt và điền bảng so sánh bên dưới.
+- [ ] Ghi demo góc B: 500 hộp + 500 bóng + 400 ván hai vật (CPU).
+- [ ] ACT từ đầu góc A và góc B, mốc 5k / 10k / 20k / 30k, chấm s200 (T4 đủ).
+- [ ] SmolVLA 5k góc B (cần L4), chấm 20 lượt.
+- [ ] Điền bảng so sánh bên dưới.
 
 ### Bảng so sánh (điền khi có kết quả)
 
@@ -65,9 +76,11 @@ Không có dòng nào trong số đo thể hiện góc B tốt hơn về chất 
 | SmolVLA hai vật, 20 lượt: đạt | 5k: 1/20 · 15k: 0/20 · 20k: 0/20 | 5k: ? |
 | Chọn đúng vật theo lệnh | 5k: 10/20 | ? |
 | Pair probe: model tự lái / thầy tiếp quản (4 ván) | 0/4 / 4/4 | ? |
-| Thời gian train 5k bước (L4) | ≈1,4 giờ | ? |
+| ACT từ đầu, điểm cân bằng s200 @ 5k / 10k / 20k / 30k | ? (cần train lại từ đầu) | ? |
+| Thời gian train SmolVLA 5k bước (L4) | ≈1,4 giờ | ? |
 
 ## 6. Việc chung đã có thể xảy ra ngoài kế hoạch
 
 - Commit `f199cf1` đã đổi `rearcam` sang góc mới trước khi tách hai góc; commit tách này **trả `rearcam` về góc A** và đưa góc mới sang `rearcam_b`, nên mọi dataset / checkpoint cũ vẫn đúng với mặc định.
+- Cũng ngày 2026-12-04: dọn 11 commit có dòng `Co-Authored-By` (viết lại lịch sử `my-work`, bản sao lưu: nhánh `backup/before-clean-coauthor` ở máy), thêm hook `tools/git-hooks/` chặn lúc commit và lúc push; cài bằng `sh tools/install_git_hooks.sh`. Ai đang giữ bản clone cũ phải `git fetch` rồi rebase / reset lên `origin/my-work`.
 - Thư mục `static/studio` được build lại sau khi sửa `CameraMarker.tsx` / `SceneView.tsx`.
