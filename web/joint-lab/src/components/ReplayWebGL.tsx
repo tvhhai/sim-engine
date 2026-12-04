@@ -15,6 +15,7 @@ export function ReplayWebGL({
 }) {
   const slots = useMemo(
     () => ({
+      zoom: document.querySelector<HTMLElement>(".cv .viewbar"),
       main: document.getElementById("studio-three-main"),
       sensor: document.getElementById("studio-three-camera"),
       top: document.getElementById("top"),
@@ -49,6 +50,7 @@ export function ReplayWebGL({
         createPortal(
           <SceneView
             {...common}
+            zoomHost={slots.zoom}
             view={scene.camera}
             onOrbit={orbit}
             lines={scene.lines}

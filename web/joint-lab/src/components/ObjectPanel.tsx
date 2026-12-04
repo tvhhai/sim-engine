@@ -222,82 +222,76 @@ export function ObjectPanel({
             className={`object-row ${selected === obj.id ? "is-selected" : ""}`}
             key={obj.id}
           >
-            <Group justify="space-between" mb="xs">
-              <Button
-                variant="subtle"
-                size="compact-sm"
-                color="gray"
-                aria-pressed={appearance.id === obj.id}
-                onClick={() => {
-                  setSizeError("");
-                  onSelect(obj.id);
-                }}
-                leftSection={
-                  <span
-                    className="color-chip"
-                    style={{ background: obj.color }}
-                  />
-                }
-              >
-                {obj.type === "sphere" ? "Bóng" : "Hộp"} {i + 1}
-              </Button>
-              <Group gap="xs">
-                {!reachable(obj.x, obj.y, region) && (
-                  <Badge size="xs" color="orange" variant="light">
-                    Ngoài vùng
-                  </Badge>
-                )}
-                <ActionIcon
-                  aria-label={`Xóa vật ${i + 1}`}
-                  variant="subtle"
-                  color="gray"
-                  disabled={scene.objects.length === 1}
-                  onClick={() => {
-                    setUndo(scene);
-                    const objects = scene.objects.filter(
-                      (o) => o.id !== obj.id,
-                    );
-                    onChange({
-                      ...scene,
-                      objects,
-                      target_ids: targetIds.filter((id) => id !== obj.id),
-                      target_id:
-                        scene.target_id === obj.id
-                          ? objects[0].id
-                          : scene.target_id,
-                    });
-                  }}
-                >
-                  <Trash2 size={15} />
-                </ActionIcon>
-              </Group>
-            </Group>
-            <div className="lab-object-fields">
-              <NumberInput
-            size="xs"
-                label="X (cm)"
-                aria-label={`Vật ${i + 1} X (cm)`}
-                value={Math.round((obj.x - region.pan[0]) * 1000) / 10}
-                onChange={(v) =>
-                  update(obj.id, { x: Number(v) / 100 + region.pan[0] })
-                }
-                min={-43.5 - region.pan[0] * 100}
-                max={43.5 - region.pan[0] * 100}
-                step={0.5}
-              />
-              <NumberInput
-            size="xs"
-                label="Y (cm)"
-                aria-label={`Vật ${i + 1} Y (cm)`}
-                value={Math.round((obj.y - region.pan[1]) * 1000) / 10}
-                onChange={(v) =>
-                  update(obj.id, { y: Number(v) / 100 + region.pan[1] })
-                }
-                min={-38.5 - region.pan[1] * 100}
-                max={38.5 - region.pan[1] * 100}
-                step={0.5}
-              />
-            </div>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              color="gray"
+              aria-pressed={appearance.id === obj.id}
+              onClick={() => {
+                setSizeError("");
+                onSelect(obj.id);
+              }}
+              leftSection={
+                <span
+                  className="color-chip"
+                  style={{ background: obj.color }}
+                />
+              }
+            >
+              {obj.type === "sphere" ? "Bóng" : "Hộp"} {i + 1}
+            </Button>
+            <NumberInput
+              size="xs"
+              label="X (cm)"
+              aria-label={`Vật ${i + 1} X (cm)`}
+              value={Math.round((obj.x - region.pan[0]) * 1000) / 10}
+              onChange={(v) =>
+                update(obj.id, { x: Number(v) / 100 + region.pan[0] })
+              }
+              min={-43.5 - region.pan[0] * 100}
+              max={43.5 - region.pan[0] * 100}
+              step={0.5}
+            />
+            <NumberInput
+              size="xs"
+              label="Y (cm)"
+              aria-label={`Vật ${i + 1} Y (cm)`}
+              value={Math.round((obj.y - region.pan[1]) * 1000) / 10}
+              onChange={(v) =>
+                update(obj.id, { y: Number(v) / 100 + region.pan[1] })
+              }
+              min={-38.5 - region.pan[1] * 100}
+              max={38.5 - region.pan[1] * 100}
+              step={0.5}
+            />
+            <ActionIcon
+              aria-label={`Xóa vật ${i + 1}`}
+              variant="subtle"
+              color="gray"
+              disabled={scene.objects.length === 1}
+              onClick={() => {
+                setUndo(scene);
+                const objects = scene.objects.filter(
+                  (o) => o.id !== obj.id,
+                );
+                onChange({
+                  ...scene,
+                  objects,
+                  target_ids: targetIds.filter((id) => id !== obj.id),
+                  target_id:
+                    scene.target_id === obj.id
+                      ? objects[0].id
+                      : scene.target_id,
+                });
+              }}
+            >
+              <Trash2 size={15} />
+            </ActionIcon>
+            {!reachable(obj.x, obj.y, region) && (
+              <Badge size="xs" color="orange" variant="light">
+                Ngoài vùng
+              </Badge>
+            )}
           </div>
         ))}
         {undo && (

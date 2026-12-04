@@ -766,7 +766,14 @@ html[data-mantine-color-scheme="light"] .runs-table th {
   min-height: 560px;
 }
 .screen-lab .object-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px 6px;
   padding: 8px 10px;
+}
+.screen-lab .object-row > .mantine-Badge-root {
+  grid-column: 1 / -1;
 }
 .screen-lab .object-row .mantine-InputWrapper-label {
   font-size: 11px;

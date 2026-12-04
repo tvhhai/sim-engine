@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useLocalStorage } from "@mantine/hooks";
+import { createPortal } from "react-dom";
 import { Canvas } from "@react-three/fiber";
 import {
   GizmoHelper,
@@ -226,6 +227,7 @@ export function SceneView({
   onOrbit,
   camMarker,
   mjCameras,
+  zoomHost,
   sensorLabel = "Camera cổ tay",
   lines,
   target,
@@ -254,6 +256,7 @@ export function SceneView({
   onOrbit?: (view: ViewCamera) => void;
   camMarker?: CamPose;
   mjCameras?: MjCamera[];
+  zoomHost?: HTMLElement | null;
   sensorLabel?: string;
   lines?: ReplayViewState["lines"];
   target?: Vec3 | null;
@@ -270,9 +273,48 @@ export function SceneView({
     key: "sim-studio-3d-zoom-anchor",
     defaultValue: "center",
   });
+  const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const initialTarget = useRef<Vec3>(view ? [...view.t] : [origin[0], origin[1], 0.48]);
+  function restoreCenter() {
+    const orbit = controls.current;
+    if (!orbit) return;
+    // Dịch cả camera và đích cùng một đoạn để giữ góc nhìn và khoảng cách.
+    orbit.object.position.sub(orbit.target);
+    orbit.target.fromArray(initialTarget.current);
+    orbit.object.position.add(orbit.target);
+    orbit.update();
+  }
   const stop = zones?.stop;
   const behind = (stop?.radius_m ?? region?.r_max ?? 0.44) * Math.cos(((stop?.angle_deg ?? 115) * Math.PI) / 180);
   const table = tableBounds(Math.max(-0.4, origin[1] + behind - 0.015));
+  const zoomTabs = (
+    <div role="group" aria-label="Điểm zoom 3D" style={{
+      position: zoomHost ? "static" : "absolute", bottom: 34, left: 10, display: "flex", alignItems: "center",
+      gap: 2, padding: 3, borderRadius: 6, background: "#172129ed", color: "#e7edf4",
+      font: "12px system-ui",
+    }}>
+      <span style={{ padding: "0 4px" }}>Zoom</span>
+      {(["center", "cursor"] as const).map(mode => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={zoomAnchor === mode}
+          title={mode === "center" ? "Zoom theo tâm ban đầu" : "Giữ Shift và lăn chuột để dùng tạm"}
+          onClick={() => {
+            if (mode === "center") restoreCenter();
+            setZoomAnchor(mode);
+          }}
+          style={{
+            padding: "4px 8px", border: 0, borderRadius: 4, cursor: "pointer",
+            background: zoomAnchor === mode ? "#31675d" : "transparent", color: "inherit", font: "inherit",
+          }}
+        >
+          {mode === "center" ? "Tâm" : "Con trỏ"}
+        </button>
+      ))}
+      <small title="Shift + lăn chuột: zoom theo con trỏ" style={{ padding: "0 4px" }}>⇧ Shift</small>
+    </div>
+  );
   return (
     <div
       className="scene-canvas"
@@ -281,7 +323,17 @@ export function SceneView({
       }
     >
       <Canvas
+        onWheelCapture={(event) => {
+          const orbit = controls.current;
+          if (!orbit) return;
+          const cursor = event.shiftKey || zoomAnchor === "cursor";
+          if (!cursor) restoreCenter();
+          orbit.zoomToCursor = cursor;
+        }}
         shadows
+        onPointerDownCapture={() => {
+          if (controls.current) controls.current.zoomToCursor = zoomAnchor === "cursor";
+        }}
         onCreated={({ gl }) => {
           gl.domElement.dataset.renderer = "three-webgl";
         }}
@@ -466,6 +518,7 @@ export function SceneView({
         )}
         {!sensor && (
           <OrbitControls
+            ref={controls}
             makeDefault
             zoomToCursor={zoomAnchor === "cursor"}
             target={view ? undefined : [origin[0], origin[1], 0.48]}
@@ -488,24 +541,7 @@ export function SceneView({
           </GizmoHelper>
         )}
       </Canvas>
-      {!sensor && (
-        <label style={{
-          position: "absolute", bottom: 34, left: 10, display: "flex", alignItems: "center",
-          gap: 6, padding: "3px 7px", borderRadius: 6, background: "#172129ed",
-          color: "#e7edf4", font: "12px system-ui", colorScheme: "dark",
-        }}>
-          Zoom
-          <select
-            aria-label="Điểm zoom 3D"
-            value={zoomAnchor}
-            onChange={(event) => setZoomAnchor(event.currentTarget.value)}
-            style={{ font: "inherit", minHeight: 26, borderRadius: 4 }}
-          >
-            <option value="center">Theo tâm</option>
-            <option value="cursor">Theo con trỏ</option>
-          </select>
-        </label>
-      )}
+      {!sensor && (zoomHost ? createPortal(zoomTabs, zoomHost) : zoomTabs)}
       <div className="canvas-caption">
         {sensor ? (
           sensorLabel
