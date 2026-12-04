@@ -37,36 +37,53 @@ Không có dòng nào trong số đo thể hiện góc B tốt hơn về chất 
 
 - **Code:** `sim_setup`, `record_dataset`, `record_two_objects`, `train`, `eval_policy`, `two_objects`, `merge_datasets`, `stats_tools`.
 - **Thầy** `ScriptedPolicyFinal`: toạ độ thật, không dùng ảnh, nên **không phụ thuộc góc** (774/774 hộp và bóng với cả hai).
-- **Seed và bộ chấm:** 774 seed chuẩn, validation 2500-2999, s200 (2500-2699), bố cục chấm hai vật 9000-9009, bố cục ghi hai vật 8000-8024, seed ghi một vật 3000+k bước 10.
+- **Seed và bộ chấm:** 774 seed chuẩn, validation 2500-2999, s200 (2500-2699), bố cục chấm hai vật 9000-9009, bố cục ghi hai vật 8000-8024 ở bộ cũ, 8000-8199 ở kế hoạch mới, seed ghi một vật 3000+k bước 10.
 - **Cấu hình train:** `smolvla_rear_unfrozen.yaml`, `act_*.yaml`.
 - **Hàm Colab:** `learning/colab/colab_common.py` (`Ctx(variant)`: `bg`, `unzip`, `merge`, `upload`, `record_parts`, `train`, `ev`). Notebook góc B: `learning/colab/so101_cam_b_colab.ipynb`.
 - **Camera `wrist`:** không đổi giữa hai góc.
 
-## 4. Kế hoạch so sánh (cập nhật 2026-12-04 tối)
+## 4. Kế hoạch bàn giao cho agent (04/12/2026)
 
-**Hai mô hình, cả hai góc, cùng công thức:**
+**Mục tiêu ACT** là đo ảnh hưởng của góc camera tới khả năng gắp một vật. **Mục tiêu SmolVLA** là đo cả khả năng đổi vật theo lệnh trên cùng một cảnh và khả năng đưa vật đó vào bát. Góc B hiện mới có số đo hình ảnh ở mục 1.
 
-| | ACT | SmolVLA (lệnh chữ) |
-|---|---|---|
-| Dữ liệu | 1 000 ván một vật (500 hộp + 500 bóng), `rear,wrist` | 1 000 ván một vật + **400 ván hai vật** (200 bố cục x 2 lệnh) |
-| Train | **từ đầu** (`act_scratch.yaml`, batch 32, lr 3e-5), 30k bước, lưu mỗi 5k | từ `smolvla_base`, batch 16, 5k bước trước (L4) |
-| Mốc | **5k, 10k, 20k, 30k** (≈ 1,1 / 2,2 / 4,5 / 6,7 lượt qua 142k khung) | 5k (rồi 10k, 20k nếu có dấu hiệu) |
-| Máy | T4 đủ (≈ 4,8 giờ / góc; L4 ≈ 1,8 giờ) | cần L4 (batch 16 ≈ 16,5 GB) |
-| Chấm | s200 (2500-2699) hộp + bóng, điểm cân bằng 4 nhóm; 774 seed cho mốc tốt nhất | 20 lượt hai vật (9000-9009 x 2 lệnh) |
+### 4.1 Chuẩn bị dữ liệu và bộ chấm
 
-- **ACT cũng cần góc B**: ACT là mốc chuẩn của mọi thí nghiệm (hộp 84,2 %, bóng 56,1 % ở góc A), và lỗi chính (khép sai chỗ) cần so ở cả hai mô hình. ACT góc A phải **train lại từ đầu** trên đúng dữ liệu, vì ACT v2 cũ là chuỗi fine-tune nhiều vòng nên không so thẳng được với một lần train từ đầu của góc B.
-- **Bao nhiêu ván là đủ cho các mốc ACT:** 1 000 ván một vật (142 385 khung). Bằng chứng từ góc A: đường cong phẳng từ ~180 ván phục hồi, thêm 500 ván bóng chỉ cải thiện ~450 ván / 774; train từ đầu 500 ván hộp 60k bước chỉ 59-67 %. Nên 1 000 ván là đủ để các mốc 5k-30k cho điểm đọc được và so được; không cần thêm cho phép thử này.
-- **Hai vật: 50 ván là quá ít** (4,8 % dữ liệu, chỉ 25 bố cục khác nhau). Thực tế hay làm: (1) giữ các tác vụ **cân bằng** trong batch (không để một lệnh chiếm 95 %), (2) dữ liệu nhiều biến thể bố cục cho mỗi lệnh (hướng dẫn LeRobot nêu khoảng 50 ván cho mỗi biến thể), (3) huấn luyện từng giai đoạn: học kỹ năng gắp trên dữ liệu một vật rồi fine-tune thêm dữ liệu hai vật có lệnh, hoặc trộn cả hai từ đầu nhưng lấy mẫu lại phần hiếm. Ở đây chọn **200 bố cục = 400 ván (≈ 29 % của 1 400)**, trộn cùng dữ liệu một vật; nếu 5k chưa đọc được lệnh thì thử lấy mẫu lại (x2-x3) phần hai vật hoặc fine-tune tiếp từ checkpoint 5k chỉ trên hai vật.
-- Phép so sánh hai vật **chỉ có thể công bằng khi góc A cũng có 400 ván hai vật**; nếu B ra kết quả đọc được lệnh trước thì ghi 400 ván hai vật cho góc A (CPU) rồi train SmolVLA A cùng cấu hình.
-- Chênh dưới nhiễu (±14 ván / 774 seed với ACT; 20 lượt chỉ là chỉ dấu) **không** kết luận được góc nào tốt hơn.
+1. Dùng cùng thầy `ScriptedPolicyFinal`, seed và camera `rear,wrist` cho cả hai góc. Ghi B với `SIM_REAR_CAM=b`. Xem vài video đầu, cả cảnh ở biên, rồi đối chiếu ảnh rear, ảnh wrist, câu lệnh và vật thầy thực sự đưa vào bát trước khi ghi cả bộ.
+2. Ghi **500 hộp + 500 bóng một vật** cho cả ACT và SmolVLA. Riêng SmolVLA ghi thêm **200 bố cục × 2 lệnh** (seed 8000–8199). Bộ ghi bỏ từng ván hỏng, nên kiểm `record_log.json` từng phần, đếm số bố cục đủ cặp và bổ sung cặp thiếu bằng seed train mới. Ghi số ván và số khung theo tác vụ. 400 ván là khoảng 29% số ván trộn, tỷ lệ khung thực tế có thể khác.
+3. Giữ 9000–9009 × 2 lệnh để chấm nhanh như lần cũ. Chốt riêng **50 bố cục mới × 2 lệnh** để xác nhận sau khi chọn checkpoint, lưu danh sách seed trước khi train. Phủ cả cảnh hai vật gần nhau và cách xa nhau. Khoảng cách trung vị giữa hai vật ở 10 cảnh chấm nhanh là 45,6 cm, so với 31,9 cm ở 200 cảnh train. Bộ hai vật hiện chỉ lấy vật trong bán kính 35 cm.
+
+### 4.2 ACT trên một vật
+
+- Train từ đầu cả A và B với `act_scratch.yaml`, batch 32, LR 3e-5, cùng seed train. Dùng lại dataset A sẵn có. ACT v2 cũ đạt 652/774 hộp và 434/774 bóng sau nhiều vòng fine-tune, chỉ dùng làm mốc lịch sử.
+- Lưu mỗi 5k, chấm xen ở **5k, 10k, 20k, tối đa 30k**. Dùng s200 (2500–2699) cho mỗi vật, chọn theo trung bình tỷ lệ đạt bốn nhóm hộp gần, hộp xa, bóng gần, bóng xa (xa từ 37 cm). Chấm cuối checkpoint đã chọn của mỗi góc trên **774 seed mỗi vật**, báo số seed mới đạt và mới hỏng. Nếu hai góc sát nhau, lặp với seed train khác trước khi kết luận. Bốn lần train ACT cùng dữ liệu từng dao động khoảng ±18 ván bóng và ±20 ván hộp.
+- Nếu bóng hay tuột sau khi khép, xem replay và số bước giữ vật. Trên góc A, train thêm 20k đạt 448/774 bóng, thêm 500 demo thường đạt 450, thêm 180 ván thầy tiếp quản đạt 492. Nếu B tái hiện lỗi này, thử thu phục hồi từ chính ACT B sau khi hoàn tất phép so A/B. [Đối chứng ACT, mục 7.8–7.10](bao_cao_ai_2026-12-01.md)
+
+### 4.3 SmolVLA trên hai vật
+
+- Fine-tune B từ `lerobot/smolvla_base` với `smolvla_rear_unfrozen.yaml`, batch 16, L4. Đặt **một lịch LR dài 20k**, lưu ở 2,5k và 5k, chấm cả hai mốc trước khi cấp thêm giờ GPU. Nếu tiếp tục, khôi phục cả optimizer, scheduler và bước train. Khi mở nhánh fine-tune với dataset mới, kiểm thống kê chuẩn hoá và chấm checkpoint ở bước 0. Thay thống kê từng làm điểm hộp tụt từ 73/100 xuống 46/100 ngay trước bước cập nhật đầu tiên. [Phép thử chuẩn hoá, mục 5.2](bao_cao_ai_2026-12-01.md)
+- Chấm hai lệnh từ cùng bố cục với `n_action_steps=10`. Báo **số bố cục mà cả hai lệnh đều chọn đúng**, kết quả từng lệnh, số lượt đưa đúng vật vào bát và số lượt vật sai vào bát. Dùng probe ghi khoảng lệch lúc khép, số bước hai hàm chạm vật và độ nâng khi cần phân biệt lỗi chọn với lỗi gắp. `chosen` chỉ cho biết vật gần đầu kẹp nhất theo XY lúc khép. Góc A cũ đạt 1/20 ở 5k, 0/20 ở 15k và 20k. Tại 20k, 10/20 lượt chọn đúng nhưng **0/10 bố cục đổi vật theo lệnh**. [Kết quả hai vật và phép thử tiếp quản](giai_doan_lenh_chu.md)
+
+| Quan sát ở 2,5k → 5k | Việc tiếp theo |
+|---|---|
+| Thêm bố cục mới đúng cả hai lệnh, hoặc khép sát hơn và giữ vật lâu hơn qua nhiều cảnh | Tiếp tới 10k rồi chấm lại cùng bộ. Chỉ đi tới 20k khi còn tiến bộ. Xác nhận mốc đã chọn trên 50 bố cục riêng. |
+| Đổi lệnh đúng ở cảnh train nhưng sai ở cảnh mới | Xem độ phủ bố cục và tỷ lệ khung hai vật trong batch. Thử thay một yếu tố mỗi lần. Trước khi tăng lên 800 ván, so 100 với 200 bố cục từ bộ đã ghi, cùng số bước, cùng lịch LR và tỷ lệ lấy mẫu hai vật. |
+| Chọn đúng nhưng khép hụt hoặc làm rơi | Chấm đối chứng một vật và chạy probe thầy tiếp quản lúc khép. Trên hai bố cục train cũ, model tự lái đạt 0/4, thầy tiếp quản cứu được 4/4. Dùng replay để quyết định cần demo cho động tác nào. |
+| Cả cảnh train lẫn cảnh mới đều chưa phân biệt hai lệnh | Kiểm video, nhãn lệnh, ánh xạ camera và số cặp thực sự đi vào batch trước khi tăng số bước. |
+
+Chỉ chạy SmolVLA A đối chứng khi B cho tín hiệu đáng xác nhận và cần kết luận về góc camera. Khi đó dùng cùng 200 bố cục train, cùng mô hình gốc, lịch LR và bộ chấm cho cả hai góc. Kết quả A cũ dùng 25 bố cục train.
+
+### 4.4 Trước khi chạy Colab
+
+Notebook `learning/colab/so101_cam_b_colab.ipynb` hiện xếp các lượt chấm ACT sau toàn bộ 30k bước và đặt lịch LR SmolVLA kết thúc ở 5k. **Agent triển khai cần chỉnh hai ô này trước khi chạy**, để có thể tạm dừng chấm và nối lại đúng lịch ở các mốc trên. Chấm cả checkpoint SmolVLA 2,5k. Sau mỗi mốc ghi vào báo cáo góc camera, phiên bản dữ liệu, seed, checkpoint, thời gian GPU, đường dẫn JSON, số liệu và quyết định tiếp tục hoặc dừng.
 
 ## 5. Trạng thái và việc dở
 
 - [x] Camera B trong MJCF, `SIM_REAR_CAM`, `camera_variants.py`, test (`tests/test_camera_variants.py`), Studio (màu camera B, Lab giữ mặc định góc A).
 - [x] Notebook `so101_cam_b_colab.ipynb` + `colab_common.py` (đã kiểm cú pháp Python / bash, chưa chạy trên Colab).
+- [ ] Cập nhật notebook và bộ chấm theo mục 4.4 trước khi train.
 - [ ] Ghi demo góc B: 500 hộp + 500 bóng + 400 ván hai vật (CPU).
 - [ ] ACT từ đầu góc A và góc B, mốc 5k / 10k / 20k / 30k, chấm s200 (T4 đủ).
-- [ ] SmolVLA 5k góc B (cần L4), chấm 20 lượt.
+- [ ] SmolVLA B trên L4, chấm 2,5k và 5k, áp dụng bảng quyết định mục 4.3.
 - [ ] Điền bảng so sánh bên dưới.
 
 ### Bảng so sánh (điền khi có kết quả)
