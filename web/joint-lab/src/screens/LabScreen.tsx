@@ -61,8 +61,8 @@ export default function LabScreen() {
   const [showRegion, setShowRegion] = useState(true);
   // Camera rear để chỉnh thử: chỉ là khung vẽ trong 3D, chưa ghi vào MJCF (xem panel "Camera rear")
   const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-cam", defaultValue: REAR_CAM_DEFAULT });
-  const [showCam, setShowCam] = useState(true);
-  const [showMjCams, setShowMjCams] = useState(true);   // khung các camera khai báo trong MJCF (webcam, topcam, rearcam, arm_cam)
+  const [showCam, setShowCam] = useLocalStorage({ key: "sim-studio-rear-show-editing", defaultValue: true });
+  const [showMjCams, setShowMjCams] = useLocalStorage({ key: "sim-studio-rear-show-mjcf", defaultValue: true });   // khung các camera khai báo trong MJCF (webcam, topcam, rearcam, arm_cam)
   const [previewCam, setPreviewCam] = useState("edit");  // camera đang xem ảnh: "edit" = rear đang chỉnh, hoặc tên camera MJCF
   const setCamField = (k: keyof CamPose) => (v: string | number) => setCam({ ...cam, [k]: Number(v) || 0 });
   const topView = useMemo(() => scene && meta && model ? labTopView(scene, snapshot, model, {

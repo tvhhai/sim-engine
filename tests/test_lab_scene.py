@@ -180,6 +180,15 @@ class ObjectAndBowlConfigTests(unittest.TestCase):
         self.assertEqual(env.bowl_height, .05)
         self.assertAlmostEqual(float(m.mat_rgba[m.material("bowl_mat").id][0]), 1.0)
 
+    def test_four_centimeter_objects_fit_six_centimeter_bowl(self):
+        from sim_engine.studio.scene import check_bowl_capacity, normalize_bowl
+        items = [{"type": kind, "size": .04} for kind in ("box", "box", "sphere", "box")]
+        bowl = normalize_bowl({"radius": .06, "height": .08})
+        check_bowl_capacity(items[:3], bowl)
+        check_bowl_capacity(items, bowl)
+        with self.assertRaises(ValueError):
+            check_bowl_capacity(items, {**bowl, "radius": .035})
+
     def test_invalid_size_and_bowl_are_rejected(self):
         from sim_engine.studio.scene import normalize_bowl
         # Cảnh cũ có hộp 6 cm được đưa về giới hạn thử nghiệm 5 cm.

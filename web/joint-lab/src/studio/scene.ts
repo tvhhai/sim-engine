@@ -50,6 +50,12 @@ export function fitsBowl(objects: Pick<Item, "size" | "type">[], bowl: Bowl): bo
   const inner = bowl.radius - BOWL_WALL;
   if (objects.some((o) => (o.size ?? DEFAULT_SIZE) + BOWL_FIT_MARGIN > 2 * inner + 1e-9)) return false;
   if (objects.length < 2) return true;
+  // Lưới chứa mỗi vật trong một ô vuông theo cạnh hộp hoặc đường kính bóng.
+  const size = Math.max(...objects.map((o) => o.size ?? DEFAULT_SIZE));
+  for (let cols = 1; cols <= objects.length; cols++) {
+    const rows = Math.ceil(objects.length / cols);
+    if (size * Math.hypot(cols, rows) <= 2 * inner + 1e-9) return true;
+  }
   const radii = objects.map((o) => (o.size ?? DEFAULT_SIZE) * (o.type === "box" ? Math.SQRT2 : 1) / 2).sort((a, b) => b - a);
   const placed: { x: number; y: number; radius: number }[] = [];
   for (const radius of radii) {

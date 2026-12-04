@@ -56,6 +56,13 @@ def check_bowl_capacity(objects, bowl):
     if len(objects) < 2:
         return
     inner = 2 * (bowl["radius"] - BOWL_WALL)
+    # Thử lưới ô vuông: hộp vừa khít theo cạnh, bóng vừa theo đường kính.
+    # Nếu đường chéo cả lưới lọt lòng bát thì mọi vật xếp được trên một lớp.
+    size = max(o["size"] for o in objects)
+    for cols in range(1, len(objects) + 1):
+        rows = math.ceil(len(objects) / cols)
+        if size * math.hypot(cols, rows) <= inner + 1e-9:
+            return
     # Đĩa bao vật theo mặt XY. Xếp vật lớn trước, sát mép trước để chừa giữa bát.
     radii = sorted((o["size"] * (math.sqrt(2) if o.get("type") == "box" else 1) / 2 for o in objects), reverse=True)
     placed = []

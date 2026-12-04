@@ -81,6 +81,11 @@ describe("Studio import contracts", () => {
   it("checks combined footprints against the current bowl radius", () => {
     const box = { type: "box", size: .05 } as const;
     const ball = { type: "sphere", size: .025 } as const;
+    const items = [box, box, ball].map(o => ({ ...o, size: .04 }));
+    const bowl = { ...DEFAULT_BOWL, radius: .06, height: .08 };
+    expect(fitsBowl(items, bowl)).toBe(true);
+    expect(fitsBowl([...items, items[0]], bowl)).toBe(true);
+    expect(fitsBowl(items, { ...bowl, radius: .035 })).toBe(false);
     expect(fitsBowl([box], DEFAULT_BOWL)).toBe(true);
     expect(fitsBowl([box, ball], DEFAULT_BOWL)).toBe(false);
     expect(fitsBowl([box, ball], { ...DEFAULT_BOWL, radius: .065 })).toBe(true);
