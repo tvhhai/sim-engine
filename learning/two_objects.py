@@ -55,14 +55,18 @@ def fixed_layout(name):
 
 
 def layout_for_seed(seed, max_r=0.35):
-    """Bố cục theo seed (cho tập demo và tập đánh giá sau này): hộp ở ô của seed, bóng ở ô của seed + 5000 + k (k tăng tới khi đủ xa hộp)."""
+    """Bố cục theo seed (cho tập demo và tập đánh giá): hộp ở ô của seed, bóng ở ô của seed + 5000 + k (k tăng tới khi đủ xa hộp).
+    Cả hai phải trong max_r quanh trục khớp 1; hộp của seed nằm xa hơn thì thử seed + 20003 * j (j = 1, 2, ...). Cùng seed luôn ra cùng bố cục."""
     bowl = tuple(float(v) for v in config.BOWL_DEFAULT_POS[:2])
-    box = box_sampling.box_xy_for_seed(seed)
-    for k in range(200):
-        ball = box_sampling.box_xy_for_seed(int(seed) + 5000 + k)
-        near = all(math.hypot(p[0] - config.PICK_PAN_XY[0], p[1] - config.PICK_PAN_XY[1]) <= max_r for p in (box, ball))
-        if near and math.dist(box, ball) >= MIN_SEPARATION and math.dist(ball, bowl) >= config.BOX_BOWL_CLEARANCE:
-            return _check({"box": box, "ball": ball, "bowl": bowl})
+    r_of = lambda p: math.hypot(p[0] - config.PICK_PAN_XY[0], p[1] - config.PICK_PAN_XY[1])
+    for j in range(50):
+        box = box_sampling.box_xy_for_seed(int(seed) + 20003 * j)
+        if r_of(box) > max_r or math.dist(box, bowl) < config.BOX_BOWL_CLEARANCE:
+            continue
+        for k in range(200):
+            ball = box_sampling.box_xy_for_seed(int(seed) + 5000 + k)
+            if r_of(ball) <= max_r and math.dist(box, ball) >= MIN_SEPARATION and math.dist(ball, bowl) >= config.BOX_BOWL_CLEARANCE:
+                return _check({"box": box, "ball": ball, "bowl": bowl})
     raise ValueError(f"seed {seed}: không tìm được bố cục hợp lệ")
 
 
