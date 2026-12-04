@@ -3,12 +3,11 @@ import { useMemo } from "react";
 import { BufferGeometry, DoubleSide, Float32BufferAttribute } from "three";
 import type { MjCamera } from "../types";
 
-/** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam">` trong assets/so101_real_scene.xml. */
+/** Tư thế camera rear (toạ độ MuJoCo world, mét / độ). Khớp `<camera name="rearcam_b">` trong assets/so101_real_scene.xml. */
 export type CamPose = { x: number; y: number; z: number; yaw: number; tilt: number; fov: number };
 
-// Góc A (mặc định, `rearcam` trong MJCF): pos="0.05 -0.31 1.07", nhìn xuống 68,6° (xyaxes "1 0 0 0 0.9309 0.3652"), fovy 55
-// Góc B (`rearcam_b`, từ 2026-12-04): { x: -0.14, y: -0.31, z: 0.98, yaw: -27, tilt: 68.58, fov: 56 } (xyaxes "0.891 -0.454 0 0.4226 0.8295 0.3652")
-export const REAR_CAM_DEFAULT: CamPose = { x: 0.05, y: -0.31, z: 1.07, yaw: 0, tilt: 68.58, fov: 55 };   // 68,58° = atan2(0,9309; 0,3652)
+// Góc B trong MJCF, dùng khi snapshot camera chưa sẵn sàng.
+export const REAR_CAM_DEFAULT: CamPose = { x: -0.14, y: -0.31, z: 0.98, yaw: -27, tilt: 68.58, fov: 56 };
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
@@ -34,7 +33,7 @@ export function camSensor(p: CamPose) {
 }
 
 /** Dòng MJCF để dán lại vào so101_real_scene.xml. */
-export function camMjcf(p: CamPose, name = "rearcam") {
+export function camMjcf(p: CamPose, name = "rearcam_b") {
   const { right, up } = camAxes(p);
   const f = (v: number[]) => v.map((n) => (Math.abs(n) < 5e-5 ? 0 : +n.toFixed(4))).join(" ");
   return `<camera name="${name}" pos="${f([p.x, p.y, p.z])}" xyaxes="${f(right)} ${f(up)}" fovy="${+p.fov.toFixed(1)}"/>`;

@@ -60,7 +60,7 @@ export default function LabScreen() {
   const [labTab, setLabTab] = useLocalStorage({ key: "sim-studio-lab-tab", defaultValue: "scene" });
   const [showRegion, setShowRegion] = useState(true);
   // Camera rear để chỉnh thử: chỉ là khung vẽ trong 3D, chưa ghi vào MJCF (xem panel "Camera rear")
-  const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-cam", defaultValue: REAR_CAM_DEFAULT });
+  const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-b-cam", defaultValue: REAR_CAM_DEFAULT });
   const [showCam, setShowCam] = useLocalStorage({ key: "sim-studio-rear-show-editing", defaultValue: true });
   const [showMjCams, setShowMjCams] = useLocalStorage({ key: "sim-studio-rear-show-mjcf", defaultValue: true });   // khung các camera khai báo trong MJCF (webcam, topcam, rearcam, arm_cam)
   const [previewCam, setPreviewCam] = useState("edit");  // camera đang xem ảnh: "edit" = rear đang chỉnh, hoặc tên camera MJCF
@@ -90,7 +90,7 @@ export default function LabScreen() {
       tilt: Math.atan2(-forward[2], Math.hypot(forward[0], forward[1])) * 180 / Math.PI,
     };
   }
-  const rearCamera = snapshot?.cameras?.find((c) => c.name === "rearcam");
+  const rearCamera = snapshot?.cameras?.find((c) => c.name === "rearcam_b");
   const editingCamera = !mjCam;
   const displayedCamera = mjCam ? readCameraPose(mjCam) : cam;
   const previewSensor = mjCam ? { p: mjCam.p, R: mjCam.R, fovy: mjCam.fovy } : camSensor(cam);
@@ -229,7 +229,7 @@ export default function LabScreen() {
                     bowlColor={scene.bowl.color}
                     ee={snapshot.ee}
                     camMarker={showCam ? cam : undefined}
-                    mjCameras={showMjCams ? snapshot.cameras : undefined}
+                    mjCameras={showMjCams ? snapshot.cameras?.filter((c) => c.name !== "rearcam_b") : undefined}
                     selected={selected}
                     onSelect={setSelected}
                     onMove={(id, p) => move(id, p[0], p[1], p[2])}
@@ -452,8 +452,8 @@ export default function LabScreen() {
                 onChange={(v) => setPreviewCam(v || "edit")}
                 allowDeselect={false}
                 data={[
-                  { value: "edit", label: "rear (đang chỉnh bên dưới)" },
-                  ...(snapshot?.cameras ?? []).map((c) => ({ value: c.name, label: `${c.name} (MJCF${c.body !== "world" ? `, gắn ${c.body}` : ""})` })),
+                  { value: "edit", label: "rearcam_b (đang chỉnh)" },
+                  ...(snapshot?.cameras ?? []).filter((c) => c.name !== "rearcam_b").map((c) => ({ value: c.name, label: `${c.name} (MJCF${c.body !== "world" ? `, gắn ${c.body}` : ""})` })),
                 ]}
               />
               {snapshot && (
@@ -469,7 +469,7 @@ export default function LabScreen() {
                     bowlColor={scene.bowl.color}
                     ee={snapshot.ee}
                     sensor={previewSensor}
-                    sensorLabel={previewCam === "edit" ? "rear (đang chỉnh)" : previewCam}
+                    sensorLabel={previewCam === "edit" ? "rearcam_b (đang chỉnh)" : previewCam}
                     zones={zones}
                     region={meta.pick_region}
                     showRegion={showRegion}
