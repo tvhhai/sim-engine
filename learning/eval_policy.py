@@ -299,7 +299,11 @@ def main():
     parser.add_argument("--size", type=float, default=0.04)
     parser.add_argument("--color-name", default="red")
     parser.add_argument("--limit", type=int, default=None, help="chỉ chạy N seed (cách đều) của bộ 774 seed")
-    parser.add_argument("--max-steps", type=int, default=config.MAX_EPISODE_STEPS)
+    horizon = parser.add_mutually_exclusive_group()
+    horizon.add_argument("--quick", dest="max_steps", action="store_const", const=300,
+                         help="chấm nhanh một vật: tối đa 300 bước mô phỏng mỗi ván")
+    horizon.add_argument("--max-steps", type=int, help="giới hạn riêng để tái lập một phép chấm")
+    parser.set_defaults(max_steps=400)  # Chấm chính thức một vật; giới hạn môi trường và ghi demo độc lập.
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--teacher-before-close", action="store_true",
                         help="thầy tiếp quản ngay trước khi áp dụng lệnh khép đầu của AI")
@@ -322,6 +326,8 @@ def main():
                         help="'k/N': chỉ chạy phần k (0..N-1) của bộ seed, seed thứ k, k+N, k+2N... Chạy N tiến trình song song rồi gộp bằng "
                              "`python -m sim_engine.learning.merge_eval`. Mỗi ván có torch seed riêng nên kết quả giống chạy một mạch.")
     args = parser.parse_args()
+    if args.max_steps < 1:
+        parser.error("--max-steps phải lớn hơn 0")
 
     # --- Chọn seed: --limit N lấy N seed cách đều trong 774 seed (phủ cả gần lẫn xa, cả seed 0-199 lẫn 2000-2499) ---
     if args.seeds == "val":

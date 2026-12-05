@@ -164,6 +164,7 @@ class Ctx:
         return f'[ -f {self.E}/{name}.json ] || {cmd}'
 
     def eval_act(self, tag, ck, kind, seeds='2500-2699'):
-        """Chấm một checkpoint ACT trên `seeds` (mặc định s200, 2500-2699) cho hộp (kind=box) hoặc bóng (kind=sphere) -> eval/s200_<tag>_<kind>.json."""
+        """Chấm nhanh ACT trên validation (mặc định s200, tối đa 300 bước mỗi ván)."""
         k = '' if kind == 'box' else ' --kind sphere'
-        return self.ev(f's200_{tag}_{kind}', f'python -m sim_engine.learning.eval_policy --policy {ck} --seeds {seeds}{k} --name {tag}_{kind} --out {self.E}/s200_{tag}_{kind}.json')
+        name = f's200_{tag}_{kind}_h300'
+        return self.ev(name, f'python -m sim_engine.learning.eval_policy --quick --policy {ck} --seeds {seeds}{k} --name {tag}_{kind} --out {self.E}/{name}.json')
