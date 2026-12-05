@@ -17,13 +17,16 @@ def main():
     parser.add_argument("sources", nargs="+", help="thư mục các dataset nguồn")
     parser.add_argument("--out", required=True, help="thư mục dataset gộp (chưa tồn tại)")
     parser.add_argument("--repo-id", required=True)
+    parser.add_argument("--keep-video-files", action="store_true",
+                        help="Giữ từng tệp camera và timestamp gốc khi gộp nhiều bộ")
     args = parser.parse_args()
 
     from lerobot.datasets.aggregate import aggregate_datasets
 
     roots = [Path(s) for s in args.sources]
     repo_ids = [f"local/{r.name}" for r in roots]               # chỉ là nhãn; dữ liệu đọc từ roots
-    aggregate_datasets(repo_ids, args.repo_id, roots=roots, aggr_root=Path(args.out))
+    aggregate_datasets(repo_ids, args.repo_id, roots=roots, aggr_root=Path(args.out),
+                       concatenate_videos=not args.keep_video_files)
     print(f"Đã gộp {len(roots)} dataset -> {args.out}")
 
 

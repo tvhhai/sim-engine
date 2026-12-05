@@ -6,11 +6,12 @@ from pathlib import Path
 
 from .ckpt_tools import latest_complete, problems
 
-DATA = "so101_four_rec10k_v3"
-PILOT = "smol10k_recovery"
-TRAIN = "smolvla_b_paired15k"
+DATA = "so101_four_rec10k_48"
+PILOT = "smol10k_recovery48"
+TRAIN = "smolvla_b_paired15k_r48"
 BASE = "smolvla_four_colab"
-JOBS = ("prep15", "train15", "eval15")
+MODEL_10K_SHA = "e3ca08a3e5c3feb485bf9643bbb1b6f8ce76d124dbbd8cf7aa9b87e3ebaa8fcf"
+JOBS = ("prep15_r48", "train15_r48", "eval15_r48")
 
 
 def launch(ctx, name, lines):
@@ -47,14 +48,15 @@ def prepare(ctx):
     for name in inputs:
         if not Path(ctx.D, name).is_dir() and not Path(ctx.zips, name+".zip").is_file():
             raise FileNotFoundError(Path(ctx.zips, name+".zip"))
-    lines = []
+    lines = [f"""python -c "import hashlib; f=open('{ck}/pretrained_model/model.safetensors','rb'); assert hashlib.file_digest(f,'sha256').hexdigest()=='{MODEL_10K_SHA}', 'Checkpoint khac model 10k da thu demo'" """]
     for i, name in enumerate(inputs, 1):
         lines += [ctx.unzip(name), f"echo PREP {i}/11"]
-    lines += [ctx.merge(raw, inputs), "echo PREP 8/11",
+    lines += [ctx.merge(raw, inputs, keep_video_files=True), "echo PREP 8/11",
               f"[ -d {ds} ] || python -m sim_engine.learning.dataset_edit drop {ctx.D}/{raw} {ds} 1576 "
               "--task 'Pick up the red box and place it in the bowl' --length 500", "echo PREP 9/11",
               f"python -m sim_engine.learning.dataset_edit pin-stats {ds} {ck}/pretrained_model", "echo PREP 10/11",
               f"python -m sim_engine.learning.paired_train prepare {ds} {ctx.D}/{PILOT}/turn_groups.json {ctx.D}/{PILOT}",
+              f"python -m sim_engine.learning.recovery_release check-tail {ds} {ctx.D}/{PILOT}",
               f"""python -c "import json; f=lambda d: json.load(open(d+'/meta/info.json'))['total_frames']; assert f('{ds}')==302364+f('{ctx.D}/{PILOT}')" """,
               "echo PREP 11/11"]
     launch(ctx, JOBS[0], lines)
@@ -81,7 +83,13 @@ def train(ctx):
         raise ValueError("Checkpoint cần batch 16, lưu mỗi 2500, lịch 20000")
     launch(ctx, JOBS[1], [f"export PAIRED_DATASET={ctx.D}/{DATA}", f"echo START_STEP {start}",
         *ctx.train_until("", out, DATA, start, 15000, new_data=True, paired=True,
-                         initial_run=None if last else base, log="/content/train15.log")])
+                         initial_run=None if last else base, log=f"/content/{JOBS[1]}.log")])
+
+
+def eval_stem(step, kind):
+    # Mốc đối chứng 10k cùng model, seed, nhiễu, giới hạn và chỉ số như vòng 16 ván.
+    prefix = "paired" if step == 10000 else "paired48"
+    return f"{prefix}_{step}_{kind}_" + ("h500" if kind == "four" else "h300")
 
 
 def evaluate(ctx):
@@ -91,7 +99,7 @@ def evaluate(ctx):
     for step in (10000, 12500, 15000):
         ck = f"{ctx.T}/{BASE if step == 10000 else TRAIN}/checkpoints/{step:06}/pretrained_model"
         for kind in ("box", "sphere", "four"):
-            stem = f"paired_{step}_{kind}_" + ("h500" if kind=="four" else "h300")
+            stem = eval_stem(step, kind)
             dst = f"{ctx.E}/{stem}.json"
             if kind=="four":
                 cmd = f"four_objects --paired-noise --seeds {','.join(map(str,range(9000,9010)))}"
@@ -113,10 +121,10 @@ def progress(ctx):
         marker = Path(f"/content/{job}.{'done' if status == 'xong' else 'failed'}")
         end = marker.stat().st_mtime if marker.exists() else time.time()
         elapsed = max(1, end-int(Path(f"/content/{job}.start").read_text()))
-        if job=="prep15":
+        if job==JOBS[0]:
             hits = re.findall(r"^PREP (\d+)/11", msg, re.M)
             n, total = int(hits[-1]) if hits else 0, 11
-        elif job=="train15":
+        elif job==JOBS[1]:
             origins = re.findall(r"^START_STEP (\d+)",msg,re.M)
             start = int(origins[-1]) if origins else 10000
             hits = re.findall(r"\bpaired_step=(\d+)",msg)
@@ -139,12 +147,13 @@ def results(ctx):
     from .milestone_compare import pick_compare
     for step in (10000, 12500, 15000):
         for kind in ("box","sphere"):
-            path = lambda s: Path(ctx.E, f"paired_{s}_{kind}_h300.json")
+            path = lambda s: Path(ctx.E, eval_stem(s,kind)+".json")
             print(step, kind, *pick_compare(path(10000),path(step)), sep="\n")
             singles = json.loads(path(step).read_text())["rows"]
             eligible = sum(r["displaced_before_grasp_step"] is not None for r in singles)
             print("Tự nâng lại ≥2 cm sau khi vật dịch:", sum(r["recovered_lift"] for r in singles), "/", eligible)
-        rows = json.loads(Path(ctx.E, f"paired_{step}_four_h500.json").read_text())["rows"]
+            print("Tự nâng lại rồi bỏ vào bát:", sum(r["recovered_lift"] and r["ok"] for r in singles), "/", eligible)
+        rows = json.loads(Path(ctx.E, eval_stem(step,"four")+".json").read_text())["rows"]
         correct = {(r["layout"],r["command"]):bool(r["correct_choice"]) for r in rows}
         layouts = {r["layout"] for r in rows}
         pairs = sum(correct[s,"red_"+shape] and correct[s,"green_"+shape] for s in layouts for shape in ("box","ball"))

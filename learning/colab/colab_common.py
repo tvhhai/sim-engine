@@ -50,9 +50,10 @@ class Ctx:
     def unzip(self, name):
         return f'[ -d {self.D}/{name} ] || (mkdir -p {self.D}/{name}.tmp && unzip -q {self.zips}/{name}.zip -d {self.D}/{name}.tmp && mv {self.D}/{name}.tmp {self.D}/{name})'
 
-    def merge(self, name, sources):
+    def merge(self, name, sources, keep_video_files=False):
+        video_flag = ' --keep-video-files ' if keep_video_files else ' '
         return (f'[ -d {self.D}/{name} ] || (rm -rf {self.D}/{name}.tmp && python -m sim_engine.learning.merge_datasets --out {self.D}/{name}.tmp '
-                f'--repo-id local/{name} ' + ' '.join(f'{self.D}/{s}' for s in sources) + f' && mv {self.D}/{name}.tmp {self.D}/{name})')
+                f'--repo-id local/{name}' + video_flag + ' '.join(f'{self.D}/{s}' for s in sources) + f' && mv {self.D}/{name}.tmp {self.D}/{name})')
 
     def record_parts(self, name, kind, parts=10, per_part=50, seed0=3000, cameras='rear,wrist'):
         """Ghi `parts` x `per_part` ván một vật (kind: box | sphere), phần k dùng seed seed0+k bước `parts` (không trùng, phủ đủ 200 ô), chạy song song theo số lõi."""

@@ -14,6 +14,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--root", type=Path, required=True)
+    p.add_argument("--extend", action="store_true", help="Thu thêm 8 hộp và 24 bóng trên hai dải seed riêng")
     args = p.parse_args()
     torch.set_num_threads(3)
     member = dagger.load_policy(args.checkpoint, "cuda", 10)
@@ -27,12 +28,14 @@ def main():
     kept = dict(box=0, sphere=0)
     tried = dict(box=0, sphere=0)
     try:
-        for goal, limit in [(3, 24), (8, 56)]:
+        stages = [({"box": 8, "sphere": 24}, 160)] if args.extend else [
+            ({"box": 3, "sphere": 3}, 24), ({"box": 8, "sphere": 8}, 56)]
+        for goals, limit in stages:
             for attempt in range(limit):
                 for kind, base in [("box", 141000), ("sphere", 142000)]:
-                    if kept[kind] >= goal or attempt < tried[kind]:
+                    if kept[kind] >= goals[kind] or attempt < tried[kind]:
                         continue
-                    seed = base + attempt
+                    seed = base + attempt + (10000 if args.extend else 0)
                     tried[kind] += 1
                     audit = dict(seed=seed, kind=kind)
                     result, step, frames = dagger.run_episode(seed, [member], "cuda", kind, .04,
@@ -50,9 +53,9 @@ def main():
                     tmp.write_text(json.dumps(rows, indent=1), encoding="utf8")
                     tmp.replace(args.root / "pilot_log.json")
                     print(seed, result, audit.get("shift_mm"), kept, f"{time.monotonic()-started:.0f}s", flush=True)
-                if min(kept.values()) >= goal:
+                if kept == goals:
                     break
-            if min(kept.values()) < goal:
+            if kept != goals:
                 break
     finally:
         ds.finalize()

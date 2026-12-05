@@ -1,10 +1,27 @@
 # SmolVLA góc B · lô sửa lỗi và kế hoạch chấm sau mốc 10k
 
+## Lô 48 ván dùng cho mục 6c
+
+Chạy thêm checkpoint 10k trên 62 seed thu dữ liệu riêng trong khoảng 62 phút. Giữ thêm 8/22 hộp (151000–151021) và 24/40 bóng (152000–152039). Cộng với lô thử là 48 demo đạt trên 90 seed. Mọi ván được giữ đều có hai má kẹp, nâng ít nhất 2 cm và bỏ vào bát từ tình huống vật đã dịch trên bàn. Chỉ lấy quan sát và action từ lúc thầy tiếp quản. Đây là dữ liệu sửa cú gắp, điểm tự lái của checkpoint mới sẽ đo sau train.
+
+| Vật | Tổng giữ | Dịch dưới 3 cm | Từ 3 đến dưới 10 cm | Từ 10 cm trở lên | Trung vị |
+|---|---:|---:|---:|---:|---:|
+| Hộp | 16 | 7 | 9 | 0 | 3,94 cm |
+| Bóng | 32 | 2 | 16 | 14 | 9,31 cm |
+
+Độ dịch là khoảng cách XY từ vị trí vật đầu ván tới vị trí vật ở bước thầy kẹp lại. Khi chia theo trục chiếm ưu thế (+X, −X, +Y, −Y), hộp có 5/4/3/4 ván và bóng có 8/12/6/6 ván. Bốn ván hộp hướng −Y đều đến từ lô mới. Với bóng, ca lệch dưới 3 cm vẫn ít. Seed 152032, 152008 và 152030 là ba ví dụ mới lệch lần lượt 2,52 cm, 9,36 cm và 41,88 cm.
+
+Bộ sửa có **6.942 khung cho mỗi camera**. Đã so từng tệp của 16 ván ban đầu với ZIP cũ, kiểm 90 seed khác nhau, giải mã toàn bộ khung rear và wrist, so dấu vân tay từng ván trước và sau khi gộp, đối chiếu timestamp, nhãn, action và state. ZIP mục 6c là `D:/vla/cam_b/datasets/smol10k_recovery48.zip`, 46.954.535 byte, SHA-256 `ef0f871caa790a6c490dd0357b190252e427870446cbb185a923fd4a7d1da2f2`. Mục 6c lưu vào run `smolvla_b_paired15k_r48`. Với bộ cũ 302.364 khung trên Drive, tổng mới cần đúng **309.306 khung**.
+
+Mã thu nằm ở `learning/recovery_pilot.py --extend`. `learning/recovery_release.py` kiểm dữ liệu khi đóng ZIP và đối chiếu 48 ván ở cuối bộ train. Đường gộp trong `learning/merge_datasets.py` và ô B giữ tệp video gốc để đối chiếu hình ảnh và timestamp sau bước lọc ván lỗi. Ô A kiểm SHA của ZIP, ô B đối chiếu SHA của model 10k dùng để thu. Ô E ghi cả số ván AI tự nâng lại và số ván AI tự nâng lại rồi bỏ vào bát.
+
+Kiểm cuối trên máy đã gộp 1.000 ván một vật, 797 ván bốn vật và 48 ván sửa, rồi loại đúng episode 1576 (hộp đỏ, 500 khung). LeRobot đọc được batch thực từ 1.844 ván, 283.932 khung sau lọc, đúng bốn lệnh cùng bố cục, hai camera và chuỗi 50 action. Đã so lại toàn bộ state, action, nhãn, tệp video và mốc thời gian của cả 48 ván trong bộ sau lọc với dữ liệu nguồn. Bảy kiểm thử bàn giao và so checkpoint đều đạt. Các phần dữ liệu chỉ có trên Drive được kiểm khi chạy ô B. Chưa chạy train hoặc chấm checkpoint mới trên Colab.
+
 ## Hai hành vi cần kiểm tra
 
 Khi giữ nguyên bố cục rồi đổi lệnh, mốc 10k chọn đúng vật 10/40 lần trong phép chấm local giữ cùng nhiễu, và chọn đúng cả hai lần trong 0/20 cặp chỉ đổi màu. Mục tiêu thứ hai là gắp lại sau khi chính tay máy làm vật dịch chỗ. Bàn giao có thể xác minh rằng một tình huống còn cứu được. Điểm sau fine-tune chỉ tính khi SmolVLA tự điều khiển từ đầu đến hết ván. [Báo cáo mốc 10k](bao_cao_smolvla_10k_2026-12-06.md)
 
-## Kết quả thu trên máy
+## Lô thử 16 ván ban đầu
 
 Lô đầu đạt 3 hộp và 3 bóng, sau đó tăng lên 8 mỗi loại. Tổng cộng đã thử 28 seed độc lập với bộ chấm, giữ 16 ván. Mỗi cột khoảng cách dưới đây là trung vị trên các ván được giữ, đo theo XY từ điểm cuối tay máy ở lần kẹp hai má đầu tiên của thầy.
 
@@ -15,9 +32,9 @@ Lô đầu đạt 3 hộp và 3 bóng, sau đó tăng lên 8 mỗi loại. Tổn
 
 Trong 12 seed bóng bị loại, thầy hỏng 8 ván, 1 ván thầy đạt nhưng không qua tiêu chí căn lại, 1 ván AI tự làm được, 1 ván bóng rời bàn và 1 ván không xảy ra dịch chuyển đủ ngưỡng. Có 2.169 khung quan sát kèm action thầy, đã giải mã đủ 2.169 khung cho từng camera và kiểm tra thứ tự khung, nhãn lệnh, dữ liệu số hữu hạn cho toàn bộ 16 ván. Ảnh mẫu hộp 141000 và bóng 142019 ghi thời điểm bàn giao, tiếp xúc và sau khi kẹp.
 
-Tệp bàn giao `D:/vla/cam_b/datasets/smol10k_recovery.zip` có 14.593.261 byte, SHA-256 `803c8801d6ee229b6c7566edd4dbf03f3b0e57f5bffa3db0355ff5a88b2021ae`. Ô A so khớp mã này trước khi cho dùng ZIP.
+Tệp thử 16 ván `D:/vla/cam_b/datasets/smol10k_recovery.zip` có 14.593.261 byte, SHA-256 `803c8801d6ee229b6c7566edd4dbf03f3b0e57f5bffa3db0355ff5a88b2021ae`. Mã này dùng để đối chiếu bản 16 ván khi gộp.
 
-Đã thử gộp bộ bốn vật với lô sửa trên máy. Việc đối chiếu từng nhãn và mã băm action riêng lẻ ban đầu không phân biệt được các demo trùng quỹ đạo. Đã sửa bằng cách lưu chỉ số ván gốc và kiểm tra theo thứ tự toàn bộ 796 ván. Sau khi bỏ ván lỗi, LeRobot đọc được batch thật từ bộ thử 812 ván, 136.910 khung, đúng bốn lệnh, hai camera và action 50 × 6. Bảy kiểm thử hiện có về bàn giao và so checkpoint đã đạt. Ô B lặp lại phép kiểm batch trên bộ đầy đủ của Drive và yêu cầu chính xác **304.533 khung** trước khi train.
+Đã thử gộp bộ bốn vật với lô sửa trên máy. Việc đối chiếu từng nhãn và mã băm action riêng lẻ ban đầu không phân biệt được các demo trùng quỹ đạo. Đã sửa bằng cách lưu chỉ số ván gốc và kiểm tra theo thứ tự toàn bộ 796 ván. Sau khi bỏ ván lỗi, LeRobot đọc được batch thật từ bộ thử 812 ván, 136.910 khung, đúng bốn lệnh, hai camera và action 50 × 6. Bảy kiểm thử hiện có về bàn giao và so checkpoint đã đạt. Bộ dự kiến của vòng 16 ván có 304.533 khung.
 
 ## Cách tạo dữ liệu
 
