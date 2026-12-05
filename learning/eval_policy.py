@@ -148,8 +148,15 @@ def code_version():
 
 
 def run_episode(seed, members, device, kind, size, task, max_steps, record=False, noise="random", noise_offset=0,
-                teacher_before_close=False):
-    """Cho policy AI tự chạy một ván. members = [(mạng, pre, post), ...]. Trả (dict kết quả, ván replay hoặc None)."""
+                teacher_before_close=False, teacher_until_close=False):
+    """Cho policy AI tự chạy một ván. members = [(mạng, pre, post), ...]. Trả (dict kết quả, ván replay hoặc None).
+
+    teacher_until_close: bài chấm BÀN GIAO CỐ ĐỊNH (học từ SO-101 SimStudio, chấm riêng "vị trí cố định" và "vị trí ngẫu nhiên"): thầy lái
+    từ đầu tới đúng bước thầy định khép kẹp lần đầu (đầu kẹp đã ở trên vật), lệnh khép đó KHÔNG được áp dụng, AI lái tiếp từ đó.
+    Chỉ đo khâu khép - nhấc - mang - thả, tách khỏi khâu tìm vật. Thầy mở kẹp từ bước 0 và khép lần đầu ở bước ~37-46 (seed 2510/2513,
+    hộp và bóng), nên điểm bàn giao không phụ thuộc chọn tay bước nào. Audit 5k: thầy bàn giao gần vật thì trung vị XY lúc khép giảm
+    12,5 -> 3,2 cm, nên checkpoint tốt lên ở bài này mà không ở bài tự lái nghĩa là khâu tìm vật vẫn là chỗ yếu, và ngược lại."""
+    assert not (teacher_before_close and teacher_until_close), "chọn một trong hai cách thầy cầm lái"
     seed_everything(seed)
     install_noise(members, noise, seed, noise_offset)
     # Mạng được train với những đầu vào nào (camera nào, có toạ độ vật không) thì dựng đúng những đầu vào đó.
@@ -169,9 +176,21 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
     z0 = float(info["box_pos"][2])
     grasp_steps, max_lift, last_grasp = 0, 0.0, None
     teacher, takeover_step = None, None
+    lead, handoff_step = None, None                              # thầy lái trước rồi bàn giao cho AI (teacher_until_close)
+    if teacher_until_close:
+        import contextlib
+        import io
+
+        from .dagger import make_teacher
+        lead = make_teacher(env)
     for t in range(max_steps):
+        if lead is not None:
+            with contextlib.redirect_stdout(io.StringIO()):       # thầy in nhiều dòng debug
+                env_action = lead.select_action({"state": obs["state"], "images": {}, "task": task})
+            if env_action[5] < 0:                                # thầy định khép: bàn giao, AI tự quyết bước này
+                lead, handoff_step = None, t
         # 1) Đổi quan sát của env sang định dạng LeRobot (giống hệt lúc ghi dataset), bỏ trường "action" và "task".
-        if teacher is None:
+        if teacher is None and lead is None:
             frame = sim_setup.to_frame(env, obs, np.zeros(7), task, cameras, env_state)
             observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
         # 2) Mạng ra lệnh. predict_action làm gọn: chuẩn hoá (pre) -> mạng -> đổi về thang thật (post).
@@ -210,6 +229,8 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
     episode = None
     if teacher_before_close:
         row["takeover_step"] = takeover_step
+    if teacher_until_close:
+        row["handoff_step"] = handoff_step                       # None: thầy chưa khép tới hết ván (AI không lái bước nào)
     if rec:
         from ..tools.make_replay import bowl_geom_list
         episode = {"seed": seed, "bowl": [round(float(v), 4) for v in env.get_bowl_pos()], "bowl_geoms": bowl_geom_list(env),
@@ -282,6 +303,8 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--teacher-before-close", action="store_true",
                         help="thầy tiếp quản ngay trước khi áp dụng lệnh khép đầu của AI")
+    parser.add_argument("--teacher-until-close", action="store_true",
+                        help="bài chấm bàn giao cố định: thầy lái tới ngay trước lần khép đầu của thầy rồi AI làm tiếp (chỉ đo khâu gắp)")
     parser.add_argument("--out", default=None, help="file JSON kết quả từng seed")
     parser.add_argument("--replay", default=None, help="tên replay ghi vào results/replays/<tên>.json để xem trên Studio")
     parser.add_argument("--replay-per-group", type=int, default=15, help="số ván tối đa mỗi nhóm trong replay (file nhỏ, mở nhanh)")
@@ -327,7 +350,7 @@ def main():
     for k, (seed, rep) in enumerate(runs):
         row, episode = run_episode(seed, members, args.device, args.kind, args.size, task, args.max_steps,
                                    record=bool(args.replay), noise=args.noise, noise_offset=rep,
-                                   teacher_before_close=args.teacher_before_close)
+                                   teacher_before_close=args.teacher_before_close, teacher_until_close=args.teacher_until_close)
         row["rep"] = rep
         if episode is not None:                                  # chỉ giữ tối đa --replay-per-group ván mỗi nhóm (đỡ tốn RAM)
             group = label(row)
@@ -357,6 +380,8 @@ def main():
                "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
         if args.teacher_before_close:
             run["teacher_before_close"] = True
+        if args.teacher_until_close:
+            run["teacher_until_close"] = True
         Path(args.out).write_text(json.dumps({"policy": args.policy if len(args.policy) > 1 else args.policy[0], "kind": args.kind,
                                               "size": args.size, "run": run, "summary": summary, "rows": rows},
                                              ensure_ascii=False, indent=1), encoding="utf-8")
