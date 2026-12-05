@@ -89,6 +89,7 @@ def main():
     parser.add_argument("--n-action-steps", type=int, default=None)
     parser.add_argument("--seeds", required=True, help="seed bố cục, vd 8000,8001")
     parser.add_argument("--out", default=None)
+    parser.add_argument("--paired-noise", action="store_true", help="dùng cùng chuỗi nhiễu cho bốn lệnh của mỗi bố cục")
     args = parser.parse_args()
     if bool(args.teacher) == bool(args.policy):
         raise SystemExit("chọn đúng một trong --teacher hoặc --policy")
@@ -102,7 +103,7 @@ def main():
             else:
                 fn = policy_fn
                 fn.command = COMMANDS[target]
-                fn.reset()
+                fn.reset(int(s) if args.paired_noise else None)
             row = dict(layout=f"seed{s}", command=target, **run_episode(layout, target, fn))
             rows.append(row)
             print(f"bố cục {s} · lệnh {target}: {'ĐẠT' if row['ok'] else 'HỎNG'} | tay chọn {row['chosen']} | vật khác vào bát: {row['wrong_in_bowl']} | {row['steps']} bước", flush=True)

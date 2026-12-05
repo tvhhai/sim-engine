@@ -173,7 +173,9 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
         post.reset()
     grasped, t, close_err = False, 0, None
     # Phân biệt "chạm thoáng" với "nhấc được rồi rơi": số bước hai hàm cùng chạm vật, độ cao nhấc lớn nhất khi đang kẹp, bước cuối còn kẹp.
-    z0 = float(info["box_pos"][2])
+    initial = np.asarray(info["box_pos"]).copy()
+    z0 = float(initial[2])
+    displaced_step = None
     grasp_steps, max_lift, last_grasp = 0, 0.0, None
     teacher, takeover_step = None, None
     lead, handoff_step = None, None                              # thầy lái trước rồi bàn giao cho AI (teacher_until_close)
@@ -206,6 +208,9 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
         # 3) Mô phỏng làm lệnh đó và trả quan sát mới. Vòng lặp quay lại bước 1 với quan sát mới (vòng kín).
         obs, _, terminated, truncated, info = env.step(env_action)
         grasped = grasped or bool(env._grasped)                  # đã từng kẹp được vật (hai hàm cùng chạm) lúc nào chưa
+        if not grasped and displaced_step is None and sim_setup.displaced_on_table(
+                np.asarray(info["box_pos"]), initial, size, env.get_bowl_pos(), env.bowl_inner):
+            displaced_step = t + 1
         if env._grasped:
             grasp_steps += 1
             last_grasp = t + 1
@@ -227,6 +232,8 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
            "max_lift_mm": round(max_lift * 1000),                          # vật lên cao nhất bao nhiêu (mm) khi đang kẹp
            "last_grasp_step": last_grasp}                                  # bước cuối còn kẹp (rơi / thả lúc nào)
     episode = None
+    row["displaced_before_grasp_step"] = displaced_step
+    row["recovered_lift"] = displaced_step is not None and max_lift >= .02
     if teacher_before_close:
         row["takeover_step"] = takeover_step
     if teacher_until_close:

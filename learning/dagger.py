@@ -83,7 +83,7 @@ def make_teacher(env):
     return teacher
 
 
-def run_episode(seed, members, device, kind, size, task, t_branch, trigger="random", miss_wait=25, record=True):
+def run_episode(seed, members, device, kind, size, task, t_branch, trigger="random", miss_wait=25, record=True, audit=None):
     """Một ván DAgger. members = [(mạng, pre, post), ...]: một mạng, hoặc nhiều checkpoint lái chung (trung bình action, xem
     eval_policy.act). Trả (kết quả: "ai_ok" / "no_branch" / "no_miss" / "teacher_ok" / "teacher_slow" / "teacher_fail", số bước AI đã lái, danh sách khung).
     trigger "random": tách nhánh ở bước t_branch. trigger "after-miss": tách nhánh sau lần khép hụt đầu (xem docstring đầu file).
@@ -93,13 +93,26 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
     env, options = sim_setup.make_env(seed, kind, size, images=bool(cameras))
     obs, info = env.reset(seed=seed, options=options)
     z0 = float(env.get_box_pos()[2])                             # vật nằm trên bàn lúc đầu ván: mốc đo độ nâng
+    initial = np.asarray(env.get_box_pos()).copy()
+    xy0 = initial[:2]
     for policy, pre, post in members:
         policy.reset(); pre.reset(); post.reset()
     try:
         # 1) AI lái tới t_b (kéo dài thêm tối đa GRASP_WAIT_MAX bước nếu lúc đó đang kẹp vật), hoặc tới lần khép hụt đầu (after-miss)
         t, first_close, ever_grasped = 0, None, False
         while True:
-            if trigger == "before-close":
+            if trigger == "displaced":
+                pos = env.get_box_pos()
+                if np.any(np.abs(pos[:2]) + size / 2 > config.TABLE_HALF) or pos[2] < z0 - .01:
+                    return "off_table", t, []
+                shift = float(np.linalg.norm(pos[:2] - xy0))
+                if not ever_grasped and sim_setup.displaced_on_table(pos, initial, size, env.get_bowl_pos(), env.bowl_inner):
+                    if audit is not None:
+                        audit.update(shift_mm=round(1000*shift, 1), branch_xy=pos[:2].tolist(), initial_xy=xy0.tolist())
+                    break
+                if t >= 300:
+                    return "no_displacement", t, []
+            elif trigger == "before-close":
                 if t >= config.MAX_EPISODE_STEPS:
                     return "no_close", t, []                     # AI không bao giờ ra lệnh khép: không có chỗ để tiếp quản
             elif trigger == "after-miss":
@@ -147,11 +160,19 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
             frames.append(sim_setup.to_frame(env, obs, action, task, cameras, env_state) if record else None)
             obs, _, _, truncated, info = env.step(action)
             if env._grasped:
+                if not grasp_steps and audit is not None:
+                    ee = np.asarray(info["ee_pos"])[:2]
+                    current = env.get_box_pos()[:2]
+                    audit.update(grasp_xy=current.tolist(), first_grasp_step=len(frames),
+                                 old_error_mm=round(1000*float(np.linalg.norm(ee-xy0)), 1),
+                                 new_error_mm=round(1000*float(np.linalg.norm(ee-current)), 1))
                 grasp_steps += 1
                 max_lift = max(max_lift, float(env.get_box_pos()[2]) - z0)
             if truncated or teacher._phase > 10:
                 break
         _, info, _ = env.settle(action, info)
+        if audit is not None:
+            audit.update(grasp_steps=grasp_steps, lift_mm=round(1000*max_lift, 1), in_bowl=bool(info.get("success")))
         if not info.get("success"):
             return "teacher_fail", t, frames
         # Như record_four_objects (học từ so101-vla-pickplace: duyệt demo theo kẹp thật -> nâng thật -> vào bát): vật lăn / bị đẩy vào bát

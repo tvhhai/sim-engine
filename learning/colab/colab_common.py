@@ -103,7 +103,7 @@ class Ctx:
                 f'for K in $(seq 0 {parts - 1}); do [ -d {self.D}/{name}_p$K ] || exit 1; done',
                 self.merge(name, [f'{name}_p{k}' for k in range(parts)])]
 
-    def train_until(self, cfg, out, ds, start, stop, extra='', poll=30, launch=None, new_data=False, log=None):
+    def train_until(self, cfg, out, ds, start, stop, extra='', poll=30, launch=None, new_data=False, log=None, paired=False, initial_run=None):
         """Dòng shell: train run `out` từ checkpoint `start` (0 = train mới theo YAML `cfg`) tới checkpoint `stop` rồi dừng đúng tiến trình train này.
 
         Giữ nguyên lịch học của run (vd --steps=20000, scheduler 20k): KHÔNG đặt --steps=stop, vì LeRobot 0.7 sẽ tự nén lịch LR
@@ -120,13 +120,15 @@ class Ctx:
         nạp dữ liệu và dừng ngay nếu khác total_frames của `ds`: xác nhận trainer thực sự đọc dataset mới chứ không phải bản trong train_config.
         """
         tools = 'python -m sim_engine.learning.colab.ckpt_tools'
-        ck = f'{out}/checkpoints'
-        stop_dir = f'{ck}/$(printf %06d {stop})'
+        ck = f'{initial_run or out}/checkpoints'
+        stop_dir = f'{out}/checkpoints/$(printf %06d {stop})'
         if launch:
             launch, checks = f'setsid {launch} &', []
         elif start:
-            launch = (f'setsid lerobot-train --config_path={ck}/$(printf %06d {start})/pretrained_model/train_config.json --resume=true '
-                      f'--dataset.repo_id=local/{ds} --dataset.root={self.D}/{ds} &')
+            trainer = 'python -m sim_engine.learning.paired_train' if paired else 'lerobot-train'
+            output_arg = f' --output_dir={out}' if paired else ''
+            launch = (f'setsid {trainer} --config_path={ck}/$(printf %06d {start})/pretrained_model/train_config.json --resume=true '
+                      f'--dataset.repo_id=local/{ds} --dataset.root={self.D}/{ds}{output_arg} &')
             checks = [f'{tools} same-data {self.D}/{ds} {ck}/$(printf %06d {start})/pretrained_model' + (' --stats-only' if new_data else '')]
         else:
             launch = (f'setsid python -m sim_engine.learning.train sim_engine/learning/configs/{cfg}.yaml --dataset.repo_id=local/{ds} '
@@ -143,8 +145,8 @@ class Ctx:
                 f'echo "trainer đọc đúng dataset {ds}: $N khung"']
         return [
             f'if {tools} ready {stop_dir} {stop}; then echo "checkpoint {stop} đã đủ: không train lại"; else',
-            f'LAST=$({tools} latest {out}); [ "$LAST" = "{start}" ] || {{ echo "checkpoint đầy đủ mới nhất là $LAST, lượt này cần đúng {start}: không chạy"; exit 1; }}',
-            'if pgrep -f "lerobot-train|sim_engine.learning.train" > /dev/null; then echo "đang có tiến trình train khác: không chạy"; exit 1; fi',
+            f'LAST=$({tools} latest {out}); [ "$LAST" = "{0 if initial_run else start}" ] || {{ echo "checkpoint đầu vào không khớp ($LAST): không chạy"; exit 1; }}',
+            'if pgrep -f "lerobot-train|sim_engine.learning.(paired_train|train)( |$)" > /dev/null; then echo "đang có tiến trình train khác: không chạy"; exit 1; fi',
             *checks,
             launch, f'TP=$!; echo "train PID/nhóm $TP, dừng khi checkpoint {stop} lưu đủ"',
             *read_check,

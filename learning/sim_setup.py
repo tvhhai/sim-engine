@@ -98,6 +98,13 @@ def seed_scene(seed):
     return xy, bowl
 
 
+def displaced_on_table(pos, initial, size, bowl, bowl_inner):
+    """Trạng thái can thiệp của lô AI 10k: dịch ngang ≥1 cm, còn trên mặt bàn, ngoài miệng bát."""
+    return (np.linalg.norm(pos[:2] - initial[:2]) >= .010 and abs(pos[2] - initial[2]) < .010
+            and np.all(np.abs(pos[:2]) + size / 2 <= config.TABLE_HALF)
+            and np.linalg.norm(pos[:2] - bowl[:2]) >= bowl_inner)
+
+
 def make_env(seed, kind="box", size=0.04, color="#e5484d", images=True):
     """Env có một vật (hộp / bóng cỡ `size`) đặt ở vị trí hộp của seed. Trả (env, options cho reset).
 

@@ -140,7 +140,10 @@ def policy_step_fn(path, device, n_action_steps=None):
         observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
         return sim_setup.to_env_action(ev.act([member], observation, device, step.command).cpu().numpy())
 
-    def reset():
+    def reset(noise_seed=None):
+        if noise_seed is not None:
+            ev.seed_everything(noise_seed)
+            ev.install_noise([member], "fixed", noise_seed)
         for part in member:
             part.reset()
     step.reset, step.needs_images, step.command = reset, bool(cameras), ""
