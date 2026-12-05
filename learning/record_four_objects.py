@@ -1,6 +1,7 @@
 """Ghi demo cảnh BỐN vật (hộp đỏ, bóng đỏ, hộp xanh lá, bóng xanh lá) cho SmolVLA học phân biệt vật theo màu và hình trong lệnh chữ. Chỉ giữ ván thành công.
 
-Mỗi bố cục (seed) ghi BỐN ván từ cùng một cảnh: gắp hộp đỏ, bóng đỏ, hộp xanh lá, bóng xanh lá. Thành công khi đúng vật được yêu cầu vào bát và không vật nào khác vào bát.
+Mỗi bố cục (seed) ghi BỐN ván từ cùng một cảnh: gắp hộp đỏ, bóng đỏ, hộp xanh lá, bóng xanh lá. Giữ ván khi đúng vật được yêu cầu
+được kẹp thật, nâng >= 2 cm, rồi vào bát, và không vật nào khác vào bát (xem MIN_LIFT_M).
 Bố cục theo `four_objects.layout_for_seed`. Cách chạy giống `record_two_objects.py` (seed bắt đầu từ 8000):
 
     python -m sim_engine.learning.record_four_objects --layouts 20 --seed-start 8000 --seed-step 10 --root D:/vla/cam_b/datasets_local/so101_four_p0 --repo-id local/so101_four_p0 --cameras rear,wrist
@@ -18,28 +19,42 @@ from ..policies import default_policy
 from . import four_objects, sim_setup, two_objects
 
 TRAIN_LAYOUT_SEED_START = 8000
+MIN_LIFT_M = 0.02   # vật mục tiêu phải được KẸP THẬT (hai má cùng chạm) và NÂNG ít nhất 2 cm khi đang kẹp thì ván mới được giữ.
+                    # Lý do: "vật đúng trong bát" một mình bỏ lọt ván 8047 red_box (bộ so101_four_rearwrist, episode 576): hộp nằm sát
+                    # bát, tự trượt vào ở bước 7, thầy không kẹp lần nào mà ván vẫn được giữ -> demo dạy sai. Đo thầy trên 17 bố cục
+                    # train (8047 + 8000..8195 bước 13, 68 ván): 64 ván giữ còn lại đều kẹp thật, nâng tối thiểu 49,6 mm (trung vị
+                    # 68,6 mm); ván 8047 red_box nâng 0 mm. Ngưỡng 20 mm cách xa cả hai phía, khớp mốc "nâng >= 2 cm" của bộ chấm.
 
 
 def run_episode(layout, target, cameras):
-    """Thầy lái một ván có ảnh. Trả (thành công đúng vật?, khung hình)."""
+    """Thầy lái một ván có ảnh. Trả (giữ ván?, khung hình, chi tiết).
+
+    Giữ khi: đúng vật vào bát, không vật khác vào bát, VÀ vật đó đã được kẹp thật rồi nâng >= MIN_LIFT_M trong lúc kẹp
+    (kẹp -> nâng -> vào bát). env._grasped và env.get_box_pos() theo vật mục tiêu vì make_env đặt target_id."""
     task = four_objects.COMMANDS[target]
     env, options = four_objects.make_env(layout, target, images=bool(cameras))
     policy = default_policy(env)
     obs, _ = env.reset(seed=0, options=options)
     policy.reset()
-    frames, info = [], {}
+    z0 = float(env.get_box_pos()[2])
+    frames, info, grasp_steps, max_lift = [], {}, 0, 0.0
     for _ in range(config.MAX_EPISODE_STEPS):
         with contextlib.redirect_stdout(io.StringIO()):
             action = policy.select_action({"state": obs["state"], "images": {}, "task": task})
         frames.append(sim_setup.to_frame(env, obs, action, task, cameras))
         obs, _, _, truncated, info = env.step(action)
+        if env._grasped:
+            grasp_steps += 1
+            max_lift = max(max_lift, float(env.get_box_pos()[2]) - z0)
         if truncated or policy._phase > 10:
             break
     _, info, _ = env.settle(action, info)
     inside = two_objects.in_bowl(env)
     env.close()
     wrong = [i for i, v in inside.items() if v and i != target]
-    return bool(info.get("success")) and not wrong, frames
+    lifted = grasp_steps > 0 and max_lift >= MIN_LIFT_M
+    detail = {"in_bowl": bool(info.get("success")), "wrong_in_bowl": wrong, "grasp_steps": grasp_steps, "max_lift_mm": round(max_lift * 1000, 1)}
+    return bool(info.get("success")) and not wrong and lifted, frames, detail
 
 
 def main():
@@ -63,15 +78,16 @@ def main():
             seed = args.seed_start + k * args.seed_step
             layout = four_objects.layout_for_seed(seed)
             for target in four_objects.IDS:
-                ok, frames = run_episode(layout, target, cameras)
+                ok, frames, detail = run_episode(layout, target, cameras)
                 if ok:
                     for frame in frames:
                         ds.add_frame(frame)
                     ds.save_episode()
-                    log["kept"].append({"seed": seed, "command": target, "frames": len(frames)})
+                    log["kept"].append({"seed": seed, "command": target, "frames": len(frames), **detail})
                 else:
-                    log["failed"].append({"seed": seed, "command": target})
-                print(f"bố cục {seed} · lệnh {target}: {'giữ' if ok else 'HỎNG, bỏ'} ({len(frames)} khung) | "
+                    log["failed"].append({"seed": seed, "command": target, **detail})
+                print(f"bố cục {seed} · lệnh {target}: {'giữ' if ok else 'HỎNG, bỏ'} ({len(frames)} khung, kẹp {detail['grasp_steps']} bước, "
+                      f"nâng {detail['max_lift_mm']} mm) | "
                       f"giữ {len(log['kept'])}, bỏ {len(log['failed'])}, {time.time() - t0:.0f} s", flush=True)
     finally:
         ds.finalize()
