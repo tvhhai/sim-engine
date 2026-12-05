@@ -25,6 +25,11 @@ Ván AI tự kẹp được (có hai hàm chạm vật) thì không phải "hụ
 rồi không nâng được (after-miss bỏ các ván hai hàm từng chạm vật), và là đúng lúc thầy dạy "khép thế nào, nhấc thế nào". Cùng cơ chế với
 eval_policy --teacher-before-close (báo cáo mục 7.9).
 
+--takeover miss-or-drop (2026-12-05): như after-miss nhưng thầy cũng tiếp quản khi AI kẹp thoáng rồi rơi (after-miss bỏ mọi ván từng kẹp).
+Dạy "gắp hụt thì tìm lại" cho SmolVLA góc B 5k: replay 2513 cho thấy tay đẩy lệch hộp rồi khép lại ở chỗ cũ.
+Mọi kiểu tiếp quản: đoạn thầy chỉ được giữ khi thầy kẹp thật và nhấc >= MIN_LIFT_M rồi mới vào bát ("teacher_nolift" / "teacher_in_bowl" bị bỏ,
+vòng thu chạy tiếp tới đủ --episodes ván đạt chuẩn, tức tự thu bù số bị loại).
+
 Kết quả là một dataset LeRobot RIÊNG. Gộp với dataset gốc bằng learning/merge_datasets.py rồi train tiếp
 (learning/configs/act_finetune.yaml). Có thể lặp nhiều vòng: train -> dagger -> gộp -> train ... (notebook Colab mục 6).
 """
@@ -41,10 +46,17 @@ import numpy as np
 from .. import config
 from . import sim_setup
 from .eval_policy import act, camera_spec, load_policy, seed_everything
+from .record_four_objects import MIN_LIFT_M
 
 GRASP_WAIT_MAX = 60      # AI đang kẹp vật ở bước t_b: chờ tối đa chừng này bước cho tới lúc không kẹp nữa rồi mới tách nhánh
 TEACHER_FRAMES_MAX = 400 # thầy mất nhiều bước hơn thế (lòng vòng, thử lại nhiều lần) thì bỏ ván: dạy AI lòng vòng chẳng ích gì
                          # (chạy thử: 1/3 ván thầy dùng tròn 500 khung)
+
+
+def in_bowl_now(env):
+    """Vật không bị kẹp và đã nằm trong lòng bát (theo chiều ngang), có thể chưa nằm yên."""
+    box, bowl = env.get_box_pos(), env.get_bowl_pos()
+    return not env._grasped and float(np.linalg.norm(box[:2] - bowl[:2])) < env.bowl_inner
 
 
 def make_teacher(env):
@@ -60,8 +72,7 @@ def make_teacher(env):
     định sang ScriptedPolicyFinal (f10a585), ván DAgger sẽ theo thầy cũ còn demo theo thầy mới."""
     from ..policies import default_policy
     teacher = default_policy(env)
-    box, bowl = env.get_box_pos(), env.get_bowl_pos()
-    in_bowl = not env._grasped and float(np.linalg.norm(box[:2] - bowl[:2])) < env.bowl_inner
+    in_bowl = in_bowl_now(env)
     if in_bowl:
         # Vật đã trong bát: bỏ lượt thử trước (chọn cách gắp) của thầy mặc định, vì ngay sau đó thầy bị ép sang phase 8. Đo seed DAgger
         # 6022 (tiếp quản ở bước 122, vật trong bát): lượt thử mất ~400-480 s cho một ván thầy chỉ chạy 20 bước.
@@ -81,6 +92,7 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
     cameras, env_state = camera_spec(members[0])
     env, options = sim_setup.make_env(seed, kind, size, images=bool(cameras))
     obs, info = env.reset(seed=seed, options=options)
+    z0 = float(env.get_box_pos()[2])                             # vật nằm trên bàn lúc đầu ván: mốc đo độ nâng
     for policy, pre, post in members:
         policy.reset(); pre.reset(); post.reset()
     try:
@@ -95,6 +107,14 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
                     if ever_grasped or env._grasped:
                         return "no_miss", t, []                  # hai hàm đã chạm vật: không phải khép hụt
                     break                                        # khép hụt: thầy tiếp quản
+                if t >= config.MAX_EPISODE_STEPS:
+                    return "no_miss", t, []
+            elif trigger == "miss-or-drop":
+                # Như after-miss nhưng phủ thêm ca "kẹp thoáng rồi rơi" (after-miss bỏ mọi ván từng kẹp). Sau miss_wait bước kể từ lệnh khép
+                # đầu: AI đang kẹp thì chưa phải hụt, cứ để nó lái (mang đi được thì thành ai_ok); AI không kẹp (hụt, hoặc kẹp rồi rơi) thì
+                # thầy tiếp quản ngay, từ đúng tư thế đó. Không tiếp quản khi đang kẹp vì thầy reset sẽ mở kẹp.
+                if first_close is not None and t >= first_close + miss_wait and not env._grasped:
+                    break
                 if t >= config.MAX_EPISODE_STEPS:
                     return "no_miss", t, []
             else:
@@ -117,19 +137,28 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
                 return "ai_ok", t, []
         # 2) thầy tiếp quản, có đủ MAX_EPISODE_STEPS bước của riêng mình
         env._step_count = 0
+        was_in_bowl = in_bowl_now(env)
         teacher = make_teacher(env)
-        frames = []
+        frames, grasp_steps, max_lift = [], 0, 0.0
         for _ in range(config.MAX_EPISODE_STEPS):
             with contextlib.redirect_stdout(io.StringIO()):       # thầy in nhiều dòng debug
                 action = teacher.select_action({"state": obs["state"], "images": {}, "task": task})
             # 3) ghi (quan sát TRƯỚC khi làm, lệnh thầy) như record_dataset
             frames.append(sim_setup.to_frame(env, obs, action, task, cameras, env_state) if record else None)
             obs, _, _, truncated, info = env.step(action)
+            if env._grasped:
+                grasp_steps += 1
+                max_lift = max(max_lift, float(env.get_box_pos()[2]) - z0)
             if truncated or teacher._phase > 10:
                 break
         _, info, _ = env.settle(action, info)
         if not info.get("success"):
             return "teacher_fail", t, frames
+        # Như record_four_objects (học từ so101-vla-pickplace: duyệt demo theo kẹp thật -> nâng thật -> vào bát): vật lăn / bị đẩy vào bát
+        # mà thầy không kẹp và nhấc thì không phải đoạn "gắp lại" đáng học. Kể cả ca vật đã nằm trong bát lúc tiếp quản (AI tự thả vào,
+        # thầy chỉ rút tay về): không có cú gắp lại nào nên cũng bỏ.
+        if grasp_steps == 0 or max_lift < MIN_LIFT_M:
+            return ("teacher_in_bowl" if was_in_bowl else "teacher_nolift"), t, frames
         return ("teacher_ok" if len(frames) <= TEACHER_FRAMES_MAX else "teacher_slow"), t, frames
     finally:
         env.close()
@@ -150,10 +179,14 @@ def main():
                         help="bước nhảy seed: chạy song song K phần thì phần k dùng --seed-start S+k --seed-step K, các phần không bao giờ trùng seed (dải liền nhau thì phần có ván hỏng lấn sang dải phần sau)")
     parser.add_argument("--branch-min", type=int, default=15, help="AI lái ít nhất chừng này bước rồi thầy mới tiếp quản")
     parser.add_argument("--branch-max", type=int, default=250)
-    parser.add_argument("--takeover", choices=["random", "after-miss", "before-close"], default="random",
+    parser.add_argument("--takeover", choices=["random", "after-miss", "miss-or-drop", "before-close"], default="random",
                         help="random: thầy tiếp quản ở bước ngẫu nhiên (như cũ); after-miss: ngay sau lần khép hụt đầu của AI; "
+                             "miss-or-drop: như after-miss nhưng phủ cả ca kẹp thoáng rồi rơi; "
                              "before-close: ngay trước lệnh khép đầu của AI (phủ cả ca chạm thoáng mà after-miss bỏ), như eval_policy --teacher-before-close")
     parser.add_argument("--miss-wait", type=int, default=25, help="after-miss: chờ chừng này bước sau lệnh khép đầu mà hai hàm chưa chạm vật thì coi là hụt")
+    parser.add_argument("--n-action-steps", type=int, default=None,
+                        help="ghi đè số action làm trước khi đoán lại, giống eval_policy (SmolVLA góc B chấm với 10): AI phải lái như lúc chấm "
+                             "thì thầy mới sửa đúng những lỗi AI gây ra lúc chấm")
     parser.add_argument("--root", required=True, help="thư mục dataset mới (chưa tồn tại)")
     parser.add_argument("--repo-id", default="local/so101_dagger")
     parser.add_argument("--device", default="cuda")
@@ -161,7 +194,7 @@ def main():
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    members = [load_policy(path, args.device) for path in args.policy]
+    members = [load_policy(path, args.device, args.n_action_steps) for path in args.policy]
     cameras, env_state = camera_spec(members[0])
     task = sim_setup.TASKS[args.kind].format(color=args.color_name)
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, env_state), root=args.root,
@@ -180,15 +213,16 @@ def main():
                 log["kept"].append({"seed": seed, "ai_steps": t_ai, "frames": len(frames)})
             else:
                 log["skipped"].append({"seed": seed, "result": result, "ai_steps": t_ai})
-            n = {k: sum(1 for s in log["skipped"] if s["result"] == k) for k in ("ai_ok", "no_branch", "no_miss", "no_close", "teacher_fail", "teacher_slow")}
+            n = {k: sum(1 for s in log["skipped"] if s["result"] == k)
+                 for k in ("ai_ok", "no_branch", "no_miss", "no_close", "teacher_fail", "teacher_slow", "teacher_nolift", "teacher_in_bowl")}
             print(f"seed {seed}: {result} (AI lái {t_ai} bước, thầy {len(frames)} khung) | đã ghi {len(log['kept'])}/{args.episodes}, "
                   f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, không hụt {n['no_miss']}, không khép {n['no_close']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
-                  f"{n['teacher_slow']}, {time.time() - t0:.0f} s",
+                  f"{n['teacher_slow']}, thầy không kẹp-nâng {n['teacher_nolift']}, vật đã trong bát {n['teacher_in_bowl']}, {time.time() - t0:.0f} s",
                   flush=True)
             seed += args.seed_step
     finally:
         ds.finalize()
-        log.update(policy=args.policy, seed_start=args.seed_start, seed_step=args.seed_step, kind=args.kind, size=args.size, task=task, cameras=list(cameras), env_state=env_state,
+        log.update(policy=args.policy, takeover=args.takeover, n_action_steps=args.n_action_steps, seed_start=args.seed_start, seed_step=args.seed_step, kind=args.kind, size=args.size, task=task, cameras=list(cameras), env_state=env_state,
                    branch=[args.branch_min, args.branch_max], seconds=round(time.time() - t0))
         (Path(args.root) / "dagger_log.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
     print(f"Xong: {len(log['kept'])} ván -> {args.root}")
