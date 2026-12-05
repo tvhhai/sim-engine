@@ -52,7 +52,7 @@ Chọn checkpoint và dữ liệu bổ sung dựa trên kết quả của chính
 2. Ngân sách góc B là **1.800 demo thành công**. ACT dùng 500 hộp đỏ + 500 bóng đỏ trong cảnh một vật. SmolVLA dùng chung 1.000 ván này và thêm **800 ván bốn vật** (200 bố cục × 4 lệnh, 200 demo mỗi lệnh). Đây là ngân sách ban đầu. Bộ 800 thay cho 400 ván hai vật từng dự kiến.
 3. Mỗi bố cục có hộp đỏ, bóng đỏ, hộp xanh và bóng xanh. Quy ước “xanh” là xanh dương (`blue`). Reset về cùng trạng thái đầu trước mỗi lệnh. Dùng mẫu lệnh tiếng Anh như bộ một vật: `Pick up the red box and place it in the bowl`, lần lượt thay `red box` bằng `red ball`, `blue box`, `blue ball`. Hoán đổi vị trí bốn vật giữa các bố cục để màu và hình không gắn với một phía.
 4. Làm **một bố cục × bốn lệnh** trên CPU trước. Xem ảnh rear/wrist và kiểm theo ID rằng thầy đặt đúng vật vào bát, ba vật còn lại ở ngoài. Tính bốn ván đạt này vào 800. Khi ghi toàn bộ, kiểm log đủ bốn lệnh thành công trên từng bố cục. Nếu thiếu, ghi bù hoặc thay bằng một bố cục train đủ bốn lệnh.
-5. Dành seed 8000–8199 cho train, 8200+ để bù trong dải train dưới 9000. Dùng 9000–9009 × 4 lệnh (40 lượt) để chấm nhanh và 9100–9149 × 4 (200 lượt) để xác nhận checkpoint đã chọn. Kiểm bố cục mới đủ chỗ cho bốn vật và phủ cả khoảng cách gần lẫn xa. Lưu danh sách seed chấm trước khi train.
+5. Dành seed 8000–8199 cho train, 8200+ để bù trong dải train dưới 9000. Dùng 9000–9009 × 4 lệnh (40 lượt) để chấm nhanh và 9100–9129 × 4 (120 lượt) để xác nhận checkpoint đã chọn. Kiểm bố cục mới đủ chỗ cho bốn vật và phủ cả khoảng cách gần lẫn xa. Lưu danh sách seed chấm trước khi train.
 
 ### 4.2 ACT trên một vật
 
@@ -67,7 +67,7 @@ Chọn checkpoint và dữ liệu bổ sung dựa trên kết quả của chính
 
 | Quan sát ở 2,5k → 5k | Việc tiếp theo |
 |---|---|
-| Thêm bố cục mới đúng cả bốn lệnh, hoặc khép sát hơn và giữ vật lâu hơn qua nhiều cảnh | Tiếp tới 10k rồi chấm lại cùng bộ. Chỉ đi tới 20k khi còn tiến bộ. Xác nhận mốc đã chọn trên 50 bố cục riêng. |
+| Thêm bố cục mới đúng cả bốn lệnh, hoặc khép sát hơn và giữ vật lâu hơn qua nhiều cảnh | Tiếp tới 10k rồi chấm lại cùng bộ. Chỉ đi tới 20k khi còn tiến bộ. Xác nhận mốc đã chọn trên 30 bố cục riêng. |
 | Đổi lệnh đúng ở cảnh train nhưng sai ở cảnh mới | Xem độ phủ bố cục và tỷ lệ khung bốn vật trong batch. Thử thay một yếu tố mỗi lần. Trước khi ghi thêm ngoài 800 ván, so 100 với 200 bố cục từ bộ đã ghi, cùng số bước, cùng lịch LR và tỷ lệ lấy mẫu bốn vật. |
 | Chọn đúng nhưng khép hụt hoặc làm rơi | Chấm đối chứng một vật và chạy probe thầy tiếp quản lúc khép. Trên hai bố cục train cũ, model tự lái đạt 0/4, thầy tiếp quản cứu được 4/4. Dùng replay để quyết định cần demo cho động tác nào. |
 | Cả cảnh train lẫn cảnh mới đều chưa phân biệt màu hoặc hình | Kiểm video, nhãn lệnh, ánh xạ camera và tỷ lệ từng lệnh thực sự đi vào batch trước khi tăng số bước. |
