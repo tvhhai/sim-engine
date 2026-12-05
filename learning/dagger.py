@@ -165,7 +165,8 @@ def main():
     cameras, env_state = camera_spec(members[0])
     task = sim_setup.TASKS[args.kind].format(color=args.color_name)
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, env_state), root=args.root,
-                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras))
+                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
+                               encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
     rng = np.random.default_rng(0)
     log, seed, t0 = {"kept": [], "skipped": []}, args.seed_start, time.time()
     try:

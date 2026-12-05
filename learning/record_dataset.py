@@ -106,7 +106,8 @@ def main():
     # Tạo dataset rỗng. robot_type chỉ là nhãn mô tả. use_videos=True: ảnh lưu thành mp4.
     # streaming_encoding=True: nén video song song trong lúc ván kế đang chạy (nhanh hơn ~5 lần so với nén sau mỗi ván).
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, args.env_state), root=args.root,
-                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras))
+                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
+                               encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
     log, seed, t0 = {"kept": [], "failed": []}, args.seed_start, time.time()
     try:
         while len(log["kept"]) < args.episodes:                  # chạy tới khi đủ số ván THÀNH CÔNG

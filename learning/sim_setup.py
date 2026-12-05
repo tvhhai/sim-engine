@@ -34,6 +34,7 @@ from ..renderer import OffscreenRenderer
 
 FPS = config.CONTROL_FREQ                      # 30 khung hình / giây = số bước điều khiển mỗi giây (thực tế 31,25 Hz, xem
                                                # config.PHYSICS_SUBSTEPS). LeRobot dùng số này để biết "1 giây là bao nhiêu khung".
+ENCODER_QUEUE = 1500                            # khung đệm mỗi camera cho bộ nén video streaming: mặc định 30 làm rớt khung khi máy bận (video ngắn hơn dữ liệu, lệch ảnh-hành động); ván dài nhất < 1000 khung
 IMAGE_H, IMAGE_W = 240, 320                    # kích thước ảnh lưu vào dataset. Nhỏ hơn 640x480 gốc để train vừa GPU 4 GB.
                                                # Đổi lại: hộp 4 cm trong camera trước chỉ còn khoảng 6x6 điểm ảnh.
 from .camera_variants import rear_camera_name

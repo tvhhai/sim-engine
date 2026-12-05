@@ -55,7 +55,8 @@ def main():
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras), root=args.root,
-                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras))
+                               robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
+                               encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
     log, t0 = {"kept": [], "failed": []}, time.time()
     try:
         for k in range(args.layouts):
