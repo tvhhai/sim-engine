@@ -136,7 +136,7 @@ class Ctx:
         if log:
             read_check = [
                 f"EXP=$(python -c \"import json; print(json.load(open('{self.D}/{ds}/meta/info.json'))['total_frames'])\"); N=''",
-                f'for i in $(seq 1 180); do N=$(grep -a -o "dataset.num_frames=[0-9]*" {log} | tail -n 1 | cut -d= -f2); '
+                f'for i in $(seq 1 180); do N=$(sed -E "s/\\x1b\\[[0-9;]*m//g" {log} | grep -a -o "dataset.num_frames=[0-9]*" | tail -n 1 | cut -d= -f2); '
                 f'[ -n "$N" ] && break; kill -0 $TP 2>/dev/null || break; sleep 10; done',
                 f'if [ "$N" != "$EXP" ]; then echo "trainer đọc \'$N\' khung, dataset {ds} có $EXP khung: dừng"; kill -TERM -- -$TP; '
                 f'sleep 30; kill -KILL -- -$TP 2>/dev/null || true; exit 1; fi',
