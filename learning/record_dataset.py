@@ -42,6 +42,9 @@ from . import sim_setup
 NOISE_START_PROB = 0.03                         # mỗi bước có 3 % khả năng bắt đầu một lần đẩy lệch (~1 lần mỗi 33 bước)
 NOISE_STEPS = 10                                # mỗi lần đẩy lệch kéo dài 10 bước (~0,3 s) để tay lệch thật, rồi thầy kéo về
 
+MIN_LIFT_M = 0.02                               # ván chỉ được giữ khi vật được KẸP THẬT rồi NÂNG >= 2 cm trong lúc kẹp. Lý do: ván 8047 red_box
+                                                # (record_four_objects) tự trượt vào bát, 0 bước kẹp mà vẫn "thành công" -> demo dạy sai. Cùng ngưỡng với record_four_objects.
+
 
 def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS, env_state=False, noise=0.0, rng=None):
     """Chạy thầy giáo một ván có ảnh. Trả (thành công?, danh sách khung hình).
@@ -55,6 +58,7 @@ def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS
     obs, _ = env.reset(seed=seed, options=options)                # đặt tay về home, đặt hộp và bát; obs = quan sát đầu tiên
     policy.reset()                                                # xoá trạng thái cũ của thầy (phase về 0)
     frames, info, push = [], {}, None
+    z0, grasp_steps, max_lift = float(env.get_box_pos()[2]), 0, 0.0
     for t in range(config.MAX_EPISODE_STEPS):                     # tối đa 500 bước (~16 giây)
         with contextlib.redirect_stdout(io.StringIO()):           # thầy giáo in nhiều dòng debug; nuốt đi cho log gọn
             action = policy.select_action({"state": obs["state"], "images": {}, "task": task})
@@ -71,11 +75,15 @@ def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS
                 push[1] -= 1
                 push = push if push[1] > 0 else None
         obs, _, _, truncated, info = env.step(executed)           # làm lệnh: mô phỏng chạy tiếp 1 bước, trả quan sát mới
+        if env._grasped:
+            grasp_steps += 1
+            max_lift = max(max_lift, float(env.get_box_pos()[2]) - z0)
         if truncated or policy._phase > 10:                       # hết giờ, hoặc thầy đã xong (phase 11 = đã về home)
             break
     _, info, _ = env.settle(action, info)                         # chờ hộp nằm yên trong bát rồi mới chấm thành công
     env.close()
-    return bool(info.get("success")), frames
+    lifted = grasp_steps > 0 and max_lift >= MIN_LIFT_M            # chặn ván "vào bát mà không kẹp" (kiểu 8047)
+    return bool(info.get("success")) and lifted, frames
 
 
 def main():
