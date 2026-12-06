@@ -44,6 +44,19 @@ const savedSpeed = () => {
   const v = Number(localStorage.getItem("replaySpeed"));
   return [0.1, 0.25, 0.5, 1, 1.5, 2, 3, 4].includes(v) ? v : undefined;
 };
+
+// Tên dễ đọc cho các lượt chẩn đoán hay được mở thành cặp; ID vẫn dùng cho link và vị trí đã lưu.
+const debugSources: Record<string, [string, string]> = {
+  smol_b_10k_sphere_auto_dec06: ["Bóng · tự lái và bàn giao", "10k · Tự lái · 2504, 2509"],
+  smol_b_10k_sphere_hand_dec06: ["Bóng · tự lái và bàn giao", "10k · Thầy đưa tới bóng · 2504, 2509, 2513"],
+  smol_b_5k_sphere_hand_dec06: ["Bóng · tự lái và bàn giao", "5k · Thầy đưa tới bóng · 2513"],
+  smol_b_10k_four_9000_fixed: ["Bốn vật · đổi lệnh cùng cảnh", "10k · Bốn lệnh · bố cục 9000"],
+  smol_b_10k_four_9005_fixed: ["Bốn vật · đổi lệnh cùng cảnh", "10k · Bốn lệnh · bố cục 9005"],
+  smol_b_10k_box_auto_dec06: ["Hộp · tự lái", "10k · Gắp hụt · 2510"],
+  smol_b_10k_box_check_dec06: ["Hộp · tự lái", "10k · Gắp thành công · 2505"],
+  smol_b_5k_box_n10_debug: ["Hộp · tự lái", "5k · Tự lái · 10 bước mỗi lần đoán"],
+  smol_b_5k_box_n5_debug: ["Hộp · tự lái", "5k · Tự lái · 5 bước mỗi lần đoán"],
+};
 export default function ReplayScreen() {
   const {
     route,
@@ -108,13 +121,14 @@ export default function ReplayScreen() {
       setDeleting(false);
     }
   }
-  const sourceOptions = [
-    ...catalog.sources.map((item) => ({ value: item.id, label: item.title })),
-    ...catalog.runs.map((item) => ({
-      value: "run:" + item.id,
-      label: item.title,
-    })),
-  ];
+  const groups = new Map<string, { value: string; label: string }[]>();
+  for (const item of [...catalog.sources, ...catalog.runs.map(run => ({ ...run, id: "run:" + run.id }))]) {
+    const named = debugSources[item.id.replace(/^file:/, "")];
+    const group = named?.[0] ?? (item.id === "lab" || item.id.startsWith("run:") ? "Lab và lịch sử chạy" : "Các nguồn replay khác");
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push({ value: item.id, label: named?.[1] ?? item.title });
+  }
+  const sourceOptions = Array.from(groups, ([group, items]) => ({ group, items }));
   // Nhảy nhanh sang seed trước / sau trong danh sách đang lọc (vòng tròn), không phải mở danh sách chọn
   const stepEpisode = (direction: number) => {
     const list = shownEpisodes.filter((e) => e.matches);
@@ -319,6 +333,14 @@ export default function ReplayScreen() {
               if (value) change({ source: value, episode: 0, step: 0 });
             }}
             data={sourceOptions}
+            filter={({ search }) => {
+              const query = search.trim().toLocaleLowerCase();
+              return sourceOptions.map(({ group, items }) => ({
+                group,
+                items: items.filter(({ label, value }) =>
+                  [group, label, value].some(text => text.toLocaleLowerCase().includes(query))),
+              })).filter(({ items }) => items.length > 0);
+            }}
             allowDeselect={false}
           />
           {selectedSource && selectedSource.episodes.length > 1 && (
