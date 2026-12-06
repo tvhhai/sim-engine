@@ -59,6 +59,7 @@ export default function LabScreen() {
   } = useStudio();
   const [labTab, setLabTab] = useLocalStorage({ key: "sim-studio-lab-tab", defaultValue: "scene" });
   const [showRegion, setShowRegion] = useState(true);
+  const [showDemoZones, setShowDemoZones] = useState(true);
   // Camera rear để chỉnh thử: chỉ là khung vẽ trong 3D, chưa ghi vào MJCF (xem panel "Camera rear")
   const [cam, setCam] = useLocalStorage<CamPose>({ key: "sim-studio-rear-b-cam", defaultValue: REAR_CAM_DEFAULT });
   const [showCam, setShowCam] = useLocalStorage({ key: "sim-studio-rear-show-editing", defaultValue: true });
@@ -178,7 +179,10 @@ export default function LabScreen() {
             {showScene && (
               <Tabs.Panel value="scene" pt="sm">
                 <Panel title="Nhìn từ trên · XY (m)" badge="Kéo hộp, bóng, bát" tools={
-                  <label className="xy-region-toggle"><input type="checkbox" checked={showRegion} onChange={(e) => setShowRegion(e.currentTarget.checked)} /> Vùng gắp</label>
+                  <>
+                    <label className="xy-region-toggle"><input type="checkbox" checked={showRegion} onChange={(e) => setShowRegion(e.currentTarget.checked)} /> Vùng gắp</label>
+                    <label className="xy-region-toggle"><input type="checkbox" checked={showDemoZones} onChange={(e) => setShowDemoZones(e.currentTarget.checked)} /> Vùng demo (giữa 22-37 cm, ±60°)</label>
+                  </>
                 }>
                   <div className="top-view">
                   <TopView
@@ -219,6 +223,7 @@ export default function LabScreen() {
                   <SceneView
                     origin={[...meta.pick_region.pan, 0.42]}
                     region={meta.pick_region}
+                    showDemoZones={showDemoZones}
                     zones={zones}
                     model={model}
                     poses={snapshot.pose}

@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import { useReplayTransform } from "./useReplayTransform";
 import { composeMount } from "../studio/playback";
-import { sector } from "../workspace";
+import { DEMO_ZONES, demoZoneRegion, sector } from "../workspace";
 import { ZONE_COLORS, tableBounds, visibleScan, zoneShapes } from "../zones";
 import type { Bounds } from "../zones";
 import { NEAR_FAR_RADIUS, RULER_LABEL_ANGLE, RULER_RADII } from "./topViewGeometry";
@@ -92,6 +92,31 @@ export function ReachBoundary({ region }: { region: Region }) {
       transparent
       lineWidth={1}
     />
+  );
+}
+// Năm vùng demo (giữa / gần / xa / rìa trái / rìa phải) tô trên mặt bàn, vùng giữa đậm nhất: xem workspace.ts (DEMO_ZONES).
+export function DemoZones3D({ region }: { region: Region }) {
+  const items = useMemo(
+    () =>
+      DEMO_ZONES.map((z) => {
+        const pts = sector(demoZoneRegion(z.id, region)).map(([x, y]) => new Vector2(x, y));
+        const outline = [...pts, pts[0]].map((p) => [p.x, p.y, 0.4212] as Vec3);
+        return { ...z, geometry: new ShapeGeometry(new Shape(pts)), outline };
+      }),
+    [JSON.stringify(region)],
+  );
+  useEffect(() => () => items.forEach((m) => m.geometry.dispose()), [items]);
+  return (
+    <group>
+      {items.map((m) => (
+        <group key={m.id}>
+          <mesh geometry={m.geometry} position={[0, 0, 0.4208]} renderOrder={2}>
+            <meshBasicMaterial color={m.color} transparent opacity={m.opacity} depthWrite={false} />
+          </mesh>
+          <Line points={m.outline} color={m.color} lineWidth={m.id === "giua" ? 2 : 1} transparent opacity={0.9} />
+        </group>
+      ))}
+    </group>
   );
 }
 // Lưới mặt bàn: chỉ vẽ trên phần bàn còn hiển thị (bounds), các vạch cách nhau 5 cm tính từ gốc (trục khớp 1)

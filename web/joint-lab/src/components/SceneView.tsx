@@ -30,7 +30,7 @@ import type {
   Region,
   PlaybackSample,
 } from "../types";
-import { BaseAxes, PickZones3D, RadiusRuler, ReachBoundary, SceneRig, SensorRig, TableGrid } from "./SceneRig";
+import { BaseAxes, DemoZones3D, PickZones3D, RadiusRuler, ReachBoundary, SceneRig, SensorRig, TableGrid } from "./SceneRig";
 import { tableBounds } from "../zones";
 import type { PickZones } from "../zones";
 import { SmoothPose } from "./SmoothPose";
@@ -236,6 +236,7 @@ export function SceneView({
   region,
   zones,
   showRegion = true,
+  showDemoZones = false,
   animate = false,
   sample,
 }: {
@@ -265,6 +266,7 @@ export function SceneView({
   region?: Region;
   zones?: PickZones | null;
   showRegion?: boolean;
+  showDemoZones?: boolean;
   animate?: boolean;
   sample?: PlaybackSample;
 }) {
@@ -380,6 +382,7 @@ export function SceneView({
         {/* Vùng gắp vẽ cả trong ảnh camera (sensor) khi Lab truyền zones: xem vùng gắp nằm đâu trong ảnh model thấy */}
         {showRegion && zones && <PickZones3D zones={zones} bounds={table} />}
         {region && showRegion && <ReachBoundary region={region} />}
+        {region && showDemoZones && <DemoZones3D region={region} />}
         {!sensor &&
           lines
             ?.filter((line) => line.points.length > 1)

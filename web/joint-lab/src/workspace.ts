@@ -51,3 +51,26 @@ export function sector(r: Region) {
   }
   return points;
 }
+// Vùng demo của chuỗi thí nghiệm zone_pilot (docs/ke_hoach_vung_giua_2026-12-07.md): r tính từ trục khớp 1 (region.pan), góc 0 = thẳng ra trước.
+// "giữa" là vùng ưu tiên ghi demo; bốn vùng còn lại chỉ thêm khi vùng giữa chạy mượt. Khớp learning/colab/so101_zone_pilot_colab.ipynb (hàm zone()).
+export const DEMO_MID = { r_min: 0.22, r_max: 0.37, angle: 60 };
+export const DEMO_ZONES = [
+  { id: "giua", label: "Giữa", color: "#3fb950", opacity: 0.38 },
+  { id: "gan", label: "Gần", color: "#f59e0b", opacity: 0.22 },
+  { id: "xa", label: "Xa", color: "#a371f7", opacity: 0.22 },
+  { id: "rialtrai", label: "Rìa trái", color: "#58a6ff", opacity: 0.22 },
+  { id: "riaphai", label: "Rìa phải", color: "#f778ba", opacity: 0.22 },
+] as const;
+export function demoZoneRegion(id: (typeof DEMO_ZONES)[number]["id"], base: Region): Region {
+  const { r_min: a, r_max: b, angle: g } = DEMO_MID;
+  const lo = base.angle_min_deg, hi = base.angle_max_deg;
+  const parts: Record<string, [number, number, number, number]> = {
+    giua: [a, b, -g, g],
+    gan: [base.r_min, a, lo, hi],
+    xa: [b, base.r_max, lo, hi],
+    rialtrai: [a, b, lo, -g],
+    riaphai: [a, b, g, hi],
+  };
+  const [r0, r1, a0, a1] = parts[id];
+  return { ...base, r_min: r0, r_max: r1, angle_min_deg: a0, angle_max_deg: a1 };
+}
