@@ -19,7 +19,22 @@ Kiểm cuối trên máy đã gộp 1.000 ván một vật, 797 ván bốn vật
 
 ## Hai hành vi cần kiểm tra
 
-Khi giữ nguyên bố cục rồi đổi lệnh, mốc 10k chọn đúng vật 10/40 lần trong phép chấm local giữ cùng nhiễu, và chọn đúng cả hai lần trong 0/20 cặp chỉ đổi màu. Mục tiêu thứ hai là gắp lại sau khi chính tay máy làm vật dịch chỗ. Bàn giao có thể xác minh rằng một tình huống còn cứu được. Điểm sau fine-tune chỉ tính khi SmolVLA tự điều khiển từ đầu đến hết ván. [Báo cáo mốc 10k](bao_cao_smolvla_10k_2026-12-06.md)
+- **Colab/Drive, lượt chấm gốc:** 5k chọn đúng 10/40, 10k chọn đúng 11/40. [Báo cáo mốc 10k](bao_cao_smolvla_10k_2026-12-06.md)
+- **Local, lượt chẩn đoán khác trên checkpoint 10k:** 10/40 đúng ở lần khép đầu, và 0/20 cặp đổi màu đúng cả hai lệnh. Cùng nhiễu cho bốn lệnh trong mỗi seed 9000–9009. Mỗi seed cho hai cặp đổi màu, một cặp hộp và một cặp bóng. Chọn vật được quy theo ID gần tay nhất ở lần khép đầu. Bảng dưới là giá trị `chosen` trích từ `outputs/four_10k_paired_dec06.json`, mỗi cột là lệnh. Đây là chẩn đoán lượt chọn đầu, mốc đối chứng cho vòng 48 ván lấy từ ô D với cùng cấu hình chấm ở cả ba checkpoint.
+
+| Seed | red_box | red_ball | green_box | green_ball |
+|---|---|---|---|---|
+| 9000 | red_ball | red_ball | red_box | red_ball |
+| 9001 | red_ball | red_box | red_ball | green_box |
+| 9002 | green_box | green_ball | green_box | green_ball |
+| 9003 | red_box | red_box | red_box | green_box |
+| 9004 | red_box | red_box | red_box | red_box |
+| 9005 | green_ball | green_ball | green_ball | green_ball |
+| 9006 | red_ball | red_ball | red_ball | red_ball |
+| 9007 | red_box | red_box | red_box | red_box |
+| 9008 | red_box | red_ball | green_ball | red_ball |
+| 9009 | green_ball | red_box | green_ball | green_box |
+
 
 ## Lô thử 16 ván ban đầu
 
@@ -45,10 +60,14 @@ Tệp thử 16 ván `D:/vla/cam_b/datasets/smol10k_recovery.zip` có 14.593.261 
 
 ## Chạy Colab
 
-Mở notebook góc B trên nhánh `my-work`, chạy mục 1 rồi chuyển thẳng tới **6c**. Ô **A** nhận ZIP nhỏ một lần. Ô **B** chuẩn bị dữ liệu, dùng lại 192 demo sửa cũ trên Drive, ghim thống kê theo checkpoint 10k rồi đọc thử một batch thật. Ô **P** tự cập nhật mỗi phút, hiển thị tiến độ, thời gian đã chạy, ETA và log gần nhất khi lỗi. Đợi B báo xong rồi mới bấm **C** để nối 10k → 12,5k → 15k, giữ optimizer và lịch học, lưu run riêng. Chạy **P** sau C. Khi train xong bấm **D** để chấm, **P** để theo dõi và **E** để đọc kết quả. Ước tính trước khi có log là khoảng 91 phút train nếu giữ 1,09 giây/bước và 100 phút chấm nếu trung bình 25 giây/lượt.
+Mở notebook góc B trên nhánh `my-work`, chạy mục 1 rồi chuyển thẳng tới **6c**. Ô **A** nhận ZIP nhỏ một lần. Ô **B** chuẩn bị dữ liệu, dùng lại 192 demo sửa cũ trên Drive, ghim thống kê theo checkpoint 10k rồi đọc thử một batch thật. Bấm ô **P** mỗi khi muốn xem tiến độ, thời gian đã chạy, ETA và log gần nhất khi lỗi. Mỗi lần bấm chỉ in một lượt. Đợi B báo xong rồi mới bấm **C** để nối 10k → 12,5k → 15k, giữ optimizer và lịch học, lưu run riêng. Chạy **P** sau C. Khi train xong bấm **D** để chấm, **P** để theo dõi và **E** để đọc kết quả. Ước tính trước khi có log là khoảng 91 phút train nếu giữ 1,09 giây/bước và 100 phút chấm nếu trung bình 25 giây/lượt.
 
 ## Khi nào dừng
 
 Chấm cả ba mốc trên cùng 20 seed hộp và 20 seed bóng (tối đa 300 bước cho sàng lọc), cùng 10 bố cục × 4 lệnh (500 bước, cố định nhiễu theo bố cục). Tổng 240 lượt. Báo số cặp đổi màu cùng đúng /20, đúng vật /40, kẹp hai má, nâng 2 cm, bỏ vào bát, và trong các ván vật dịch trước khi kẹp có bao nhiêu ván AI tự nâng lại được. Với tỷ lệ phục hồi phải xem cả tử số lẫn số ván bị đẩy vì mẫu số có thể đổi theo checkpoint. Chỉ số chọn vật là vật gần tay ở lần khép đầu, cần đọc cùng kết quả gắp và bỏ bát.
 
-Nếu cả hai mốc vẫn cho kết quả tương đương 10k, dừng ở 15k, đối chiếu những seed mới đạt và mới hỏng trước khi cấp thêm GPU. Nếu có tín hiệu lặp lại qua nhiều bố cục hoặc nhiều ván gắp lại, chấm checkpoint tốt hơn trên validation rộng hơn (400 bước cho một vật); chỉ dùng bộ 774 seed khi chốt kết quả. Tập 10 bố cục phù hợp để sàng lọc. Hai thay đổi cùng được đưa vào một lần train nên một lần chấm chỉ cho biết hiệu quả chung.
+Chốt ngưỡng sàng lọc trước khi chạy. So từng checkpoint 12,5k và 15k với 10k ở ô D trên cùng seed và nhiễu:
+
+- **Đổi màu:** tăng ròng ít nhất **4/20 cặp** đúng cả hai lệnh, với cặp mới đúng trải trên ít nhất **3 bố cục**.
+- **Gắp lại bóng:** tăng ròng ít nhất **4 ván tự nâng lại rồi bỏ vào bát trên 20 seed bóng cố định**. Khi quyết định, dùng số đếm trên cả 20 seed. Tỷ lệ trên số ván có cú đẩy chỉ dùng để giải thích vì mẫu số có thể thay đổi.
+- Một checkpoint chỉ đi tiếp nếu đạt ít nhất một ngưỡng và số ván bỏ vào bát không giảm từ **3 ván trở lên** ở bất kỳ nhóm hộp, bóng hoặc bốn vật nào. Nếu cả hai checkpoint đều dưới ngưỡng hoặc bị giảm như trên, dừng ở 15k. Nếu có checkpoint qua ngưỡng, chấm validation rộng hơn trước khi cấp thêm GPU. Các mốc này là tiêu chí sàng lọc thực dụng, cần xác nhận trên mẫu rộng hơn trước khi kết luận cải thiện.
