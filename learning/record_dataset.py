@@ -89,6 +89,9 @@ def main():
     parser.add_argument("--seed-start", type=int, default=sim_setup.TRAIN_SEED_START)
     parser.add_argument("--seed-step", type=int, default=1,
                         help="bước nhảy seed: chạy song song K phần thì phần k dùng --seed-start S+k --seed-step K, các phần không bao giờ trùng seed (dải liền nhau thì phần có ván hỏng lấn sang dải phần sau)")
+    parser.add_argument("--seed-file", default=None,
+                        help="file JSON (danh sách số nguyên) hoặc text (mỗi dòng/ dấu phẩy một seed): chỉ ghi đúng các seed này, "
+                             "theo thứ tự; bỏ qua --seed-start/--seed-step, dừng khi hết danh sách hoặc đủ --episodes")
     parser.add_argument("--root", required=True, help="thư mục dataset (chưa tồn tại)")
     parser.add_argument("--repo-id", default="local/so101_dataset")   # tên dataset kiểu Hugging Face; "local/..." = không đẩy lên mạng
     parser.add_argument("--cameras", default=",".join(sim_setup.DEFAULT_CAMERAS),
@@ -108,9 +111,18 @@ def main():
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, args.env_state), root=args.root,
                                robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
                                encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
+    seed_list = None
+    if args.seed_file:
+        raw = Path(args.seed_file).read_text(encoding="utf-8").replace(",", " ").replace("[", " ").replace("]", " ")
+        seed_list = [int(v) for v in raw.split()]
     log, seed, t0 = {"kept": [], "failed": []}, args.seed_start, time.time()
     try:
         while len(log["kept"]) < args.episodes:                  # chạy tới khi đủ số ván THÀNH CÔNG
+            if seed_list is not None:
+                idx = len(log["kept"]) + len(log["failed"])
+                if idx >= len(seed_list):
+                    break                                         # hết danh sách seed
+                seed = seed_list[idx]
             ok, frames = run_episode(seed, args.kind, args.size, args.color, task, cameras, args.env_state, args.noise, rng)
             if ok:
                 for frame in frames:
@@ -127,7 +139,7 @@ def main():
         # finally: chạy cả khi bấm Ctrl+C giữa chừng -> các ván đã lưu vẫn dùng được.
         ds.finalize()                                             # đóng file video / parquet, ghi thống kê vào meta/
         log.update(kind=args.kind, size=args.size, task=task, cameras=list(cameras), env_state=args.env_state, noise=args.noise,
-                   seed_start=args.seed_start, seed_step=args.seed_step,
+                   seed_start=args.seed_start, seed_step=args.seed_step, seed_file=args.seed_file,
                    seconds=round(time.time() - t0))
         (Path(args.root) / "record_log.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
     print(f"Xong: {len(log['kept'])} ván, {sum(k['frames'] for k in log['kept'])} khung hình -> {args.root}")
