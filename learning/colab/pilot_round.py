@@ -138,9 +138,20 @@ def progress(ctx):
         if status=="xong":
             n=total
         eta = "đã dừng" if status=="LỖI" else (f"~{max(0,total-n)*elapsed/n/60:.0f} phút" if n else "đợi số đo đầu tiên")
-        print(f"{job}: {status}, {n}/{total}, đã chạy {elapsed/60:.1f} phút, ETA {eta}")
+        detail = f"{n}/{total}"
+        if job == JOBS[1]:
+            detail += f" bước lượt này (mốc {start + n:,}/15,000)"
+        elif job == JOBS[2]:
+            detail += " lượt chấm"
+        else:
+            detail += " công đoạn chuẩn bị"
+        print(f"{job}: {status}, {detail}, đã chạy {elapsed/60:.1f} phút, ETA {eta}")
         if status=="LỖI":
             print(msg[-1500:])
+        elif status == "đang chạy":
+            last_line = next((line.strip() for line in reversed(msg.splitlines()) if line.strip()), "")
+            if last_line:
+                print("  Log cuối", last_line[-240:])
 
 
 def results(ctx):
