@@ -126,7 +126,9 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
                 # Như after-miss nhưng phủ thêm ca "kẹp thoáng rồi rơi" (after-miss bỏ mọi ván từng kẹp). Sau miss_wait bước kể từ lệnh khép
                 # đầu: AI đang kẹp thì chưa phải hụt, cứ để nó lái (mang đi được thì thành ai_ok); AI không kẹp (hụt, hoặc kẹp rồi rơi) thì
                 # thầy tiếp quản ngay, từ đúng tư thế đó. Không tiếp quản khi đang kẹp vì thầy reset sẽ mở kẹp.
-                if first_close is not None and t >= first_close + miss_wait and not env._grasped:
+                # Vật đã nằm trong bát (AI vừa mang tới và thả, đang lăn / chờ nằm yên) thì KHÔNG phải hụt: để AI lái tiếp tới khi `success`
+                # (ai_ok). Trước đây ca này kích hoạt tiếp quản, thầy chỉ rút tay -> "teacher_in_bowl" bị bỏ (zone_pilot dg_sphere_md: 57/67 ván bỏ).
+                if first_close is not None and t >= first_close + miss_wait and not env._grasped and not in_bowl_now(env):
                     break
                 if t >= config.MAX_EPISODE_STEPS:
                     return "no_miss", t, []

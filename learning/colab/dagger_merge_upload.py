@@ -25,6 +25,7 @@ for p in sorted(glob.glob(f"{loc}/{name}_p[0-9]")):
         parts.append(p)
 print(name, "số phần có ván:", len(parts))
 if parts and not os.path.isdir(f"{loc}/{name}"):
+    shutil.rmtree(f"{loc}/{name}.tmp", ignore_errors=True)   # .tmp sót từ lần gộp hỏng trước: không xoá thì merge báo FileExistsError mãi
     subprocess.run([sys.executable, "-m", "sim_engine.learning.merge_datasets", "--out", f"{loc}/{name}.tmp", "--repo-id", f"local/{name}", *parts], check=True)
     os.rename(f"{loc}/{name}.tmp", f"{loc}/{name}")
 if os.path.isdir(f"{loc}/{name}") and not os.path.exists(f"{ds}/{name}.zip"):
