@@ -200,6 +200,9 @@ def main():
                         help="bước nhảy seed: chạy song song K phần thì phần k dùng --seed-start S+k --seed-step K, các phần không bao giờ trùng seed (dải liền nhau thì phần có ván hỏng lấn sang dải phần sau)")
     parser.add_argument("--branch-min", type=int, default=15, help="AI lái ít nhất chừng này bước rồi thầy mới tiếp quản")
     parser.add_argument("--branch-max", type=int, default=250)
+    parser.add_argument("--seed-file", default=None,
+                        help="file text/JSON danh sách seed: chỉ dùng đúng các seed này theo thứ tự (bỏ qua --seed-start/--seed-step), dừng khi hết danh sách; "
+                             "dùng để thu DAgger đúng vùng cần sửa (vd vùng giữa của chuỗi zone_pilot)")
     parser.add_argument("--takeover", choices=["random", "after-miss", "miss-or-drop", "before-close"], default="random",
                         help="random: thầy tiếp quản ở bước ngẫu nhiên (như cũ); after-miss: ngay sau lần khép hụt đầu của AI; "
                              "miss-or-drop: như after-miss nhưng phủ cả ca kẹp thoáng rồi rơi; "
@@ -222,9 +225,17 @@ def main():
                                robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
                                encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
     rng = np.random.default_rng(0)
+    seed_list = None
+    if args.seed_file:
+        seed_list = [int(v) for v in Path(args.seed_file).read_text(encoding="utf-8").replace(",", " ").replace("[", " ").replace("]", " ").split()]
     log, seed, t0 = {"kept": [], "skipped": []}, args.seed_start, time.time()
     try:
         while len(log["kept"]) < args.episodes:
+            if seed_list is not None:
+                idx = len(log["kept"]) + len(log["skipped"])
+                if idx >= len(seed_list):
+                    break                                         # hết danh sách seed
+                seed = seed_list[idx]
             t_branch = int(rng.integers(args.branch_min, args.branch_max + 1))
             result, t_ai, frames = run_episode(seed, members, args.device, args.kind, args.size, task, t_branch, args.takeover, args.miss_wait)
             if result == "teacher_ok":
@@ -243,7 +254,7 @@ def main():
             seed += args.seed_step
     finally:
         ds.finalize()
-        log.update(policy=args.policy, takeover=args.takeover, n_action_steps=args.n_action_steps, seed_start=args.seed_start, seed_step=args.seed_step, kind=args.kind, size=args.size, task=task, cameras=list(cameras), env_state=env_state,
+        log.update(policy=args.policy, takeover=args.takeover, n_action_steps=args.n_action_steps, seed_start=args.seed_start, seed_step=args.seed_step, seed_file=args.seed_file, kind=args.kind, size=args.size, task=task, cameras=list(cameras), env_state=env_state,
                    branch=[args.branch_min, args.branch_max], seconds=round(time.time() - t0))
         (Path(args.root) / "dagger_log.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
     print(f"Xong: {len(log['kept'])} ván -> {args.root}")
