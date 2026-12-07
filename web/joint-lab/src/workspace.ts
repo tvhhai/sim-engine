@@ -54,6 +54,12 @@ export function sector(r: Region) {
 // Vùng demo của chuỗi thí nghiệm zone_pilot (docs/ke_hoach_vung_giua_2026-12-07.md): r tính từ trục khớp 1 (region.pan), góc 0 = thẳng ra trước.
 // "giữa" là vùng ưu tiên ghi demo; bốn vùng còn lại chỉ thêm khi vùng giữa chạy mượt. Khớp learning/colab/so101_zone_pilot_colab.ipynb (hàm zone()).
 export const DEMO_MID = { r_min: 0.22, r_max: 0.37, angle: 60 };
+// Vùng demo của SmolVLA (đã chốt): r 20-37 cm, |góc| <= 90°, rộng hơn vùng giữa của ACT (pilot chỉ 22-37 cm, ±60°).
+export const DEMO_WIDE = { r_min: 0.2, r_max: 0.37, angle: 90 };
+export function demoWideRegion(base: Region): Region {
+  const { r_min, r_max, angle } = DEMO_WIDE;
+  return { ...base, r_min, r_max, angle_min_deg: -angle, angle_max_deg: angle };
+}
 export const DEMO_ZONES = [
   { id: "giua", label: "Giữa", color: "#3fb950", opacity: 0.38 },
   { id: "gan", label: "Gần", color: "#f59e0b", opacity: 0.22 },

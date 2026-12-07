@@ -181,7 +181,7 @@ export default function LabScreen() {
                 <Panel title="Nhìn từ trên · XY (m)" badge="Kéo hộp, bóng, bát" tools={
                   <>
                     <label className="xy-region-toggle"><input type="checkbox" checked={showRegion} onChange={(e) => setShowRegion(e.currentTarget.checked)} /> Vùng gắp</label>
-                    <label className="xy-region-toggle"><input type="checkbox" checked={showDemoZones} onChange={(e) => setShowDemoZones(e.currentTarget.checked)} /> Vùng demo (giữa 22-37 cm, ±60°)</label>
+                    <label className="xy-region-toggle"><input type="checkbox" checked={showDemoZones} onChange={(e) => setShowDemoZones(e.currentTarget.checked)} /> Vùng demo (giữa ACT 22-37 cm ±60°; viền đỏ = SmolVLA 20-37 cm ±90°)</label>
                   </>
                 }>
                   <div className="top-view">

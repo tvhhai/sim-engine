@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import { useReplayTransform } from "./useReplayTransform";
 import { composeMount } from "../studio/playback";
-import { DEMO_ZONES, demoZoneRegion, sector } from "../workspace";
+import { DEMO_ZONES, demoWideRegion, demoZoneRegion, sector } from "../workspace";
 import { ZONE_COLORS, tableBounds, visibleScan, zoneShapes } from "../zones";
 import type { Bounds } from "../zones";
 import { NEAR_FAR_RADIUS, RULER_LABEL_ANGLE, RULER_RADII } from "./topViewGeometry";
@@ -106,8 +106,14 @@ export function DemoZones3D({ region }: { region: Region }) {
     [JSON.stringify(region)],
   );
   useEffect(() => () => items.forEach((m) => m.geometry.dispose()), [items]);
+  // Vùng rộng của SmolVLA (r 20-37, ±90°): chỉ viền cam đậm, không tô để khỏi đè năm vùng bên dưới.
+  const wide = useMemo(() => {
+    const pts = sector(demoWideRegion(region)).map(([x, y]) => new Vector2(x, y));
+    return [...pts, pts[0]].map((p) => [p.x, p.y, 0.4216] as Vec3);
+  }, [JSON.stringify(region)]);
   return (
     <group>
+      <Line points={wide} color="#ff7b72" lineWidth={3} transparent opacity={0.95} />
       {items.map((m) => (
         <group key={m.id}>
           <mesh geometry={m.geometry} position={[0, 0, 0.4208]} renderOrder={2}>
