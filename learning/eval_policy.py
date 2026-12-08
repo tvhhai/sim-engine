@@ -148,7 +148,7 @@ def code_version():
 
 
 def run_episode(seed, members, device, kind, size, task, max_steps, record=False, noise="random", noise_offset=0,
-                teacher_before_close=False, teacher_until_close=False):
+                teacher_before_close=False, teacher_until_close=False, color="#e5484d"):
     """Cho policy AI tự chạy một ván. members = [(mạng, pre, post), ...]. Trả (dict kết quả, ván replay hoặc None).
 
     teacher_until_close: bài chấm BÀN GIAO CỐ ĐỊNH (học từ SO-101 SimStudio, chấm riêng "vị trí cố định" và "vị trí ngẫu nhiên"): thầy lái
@@ -161,7 +161,7 @@ def run_episode(seed, members, device, kind, size, task, max_steps, record=False
     install_noise(members, noise, seed, noise_offset)
     # Mạng được train với những đầu vào nào (camera nào, có toạ độ vật không) thì dựng đúng những đầu vào đó.
     cameras, env_state = camera_spec(members[0])
-    env, options = sim_setup.make_env(seed, kind, size, images=bool(cameras))   # cùng cảnh với seed đó của policy viết tay
+    env, options = sim_setup.make_env(seed, kind, size, color, images=bool(cameras))   # cùng cảnh với seed đó của policy viết tay
     obs, info = env.reset(seed=seed, options=options)
     rec = _recorder(env) if record else None
     frames = [rec.frame(0, 0, 0, 0, info, 1.0)] if rec else []   # khung 0 của replay: trước khi làm gì
@@ -304,7 +304,7 @@ def main():
                         help="thư mục pretrained_model của checkpoint; nhiều thư mục = gộp, lấy trung bình action")
     parser.add_argument("--kind", choices=["box", "sphere"], default="box")
     parser.add_argument("--size", type=float, default=0.04)
-    parser.add_argument("--color-name", default="red")
+    parser.add_argument("--color-name", default="red", choices=["red", "green"], help="màu vật: đổi cả câu lệnh chữ lẫn màu hiển thị (green = xanh lá #2ea043, như cảnh bốn vật)")
     parser.add_argument("--limit", type=int, default=None, help="chỉ chạy N seed (cách đều) của bộ 774 seed")
     horizon = parser.add_mutually_exclusive_group()
     horizon.add_argument("--quick", dest="max_steps", action="store_const", const=300,
@@ -363,7 +363,8 @@ def main():
     for k, (seed, rep) in enumerate(runs):
         row, episode = run_episode(seed, members, args.device, args.kind, args.size, task, args.max_steps,
                                    record=bool(args.replay), noise=args.noise, noise_offset=rep,
-                                   teacher_before_close=args.teacher_before_close, teacher_until_close=args.teacher_until_close)
+                                   teacher_before_close=args.teacher_before_close, teacher_until_close=args.teacher_until_close,
+                                   color={"red": "#e5484d", "green": "#2ea043"}[args.color_name])
         row["rep"] = rep
         if episode is not None:                                  # chỉ giữ tối đa --replay-per-group ván mỗi nhóm (đỡ tốn RAM)
             group = label(row)
