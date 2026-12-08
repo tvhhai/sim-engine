@@ -76,3 +76,98 @@ Một mạng sửa seed này thì làm hỏng seed khác: ở hộp, 23 sửa v�
 3. Chẩn đoán 12 ván thầy hỏng ở mục 2, dựng lại đúng trạng thái AI để lại.
 4. Chạy lại lượt bóng `miss-or-drop` bằng code đã sửa; thêm một lượt `miss-or-drop` cho hộp.
 5. Train lại với seed khác để đo nhiễu, rồi chấm lại 144 seed.
+
+## 7. Cover100: thêm 100 ván cứu bóng (2026-12-08)
+
+### 7.1 Cách làm
+
+Cả hai nhánh đều nạp trọng số mốc **35k**. Mốc này là checkpoint 5k bước của lượt train DAgger 10k ở mục 1, có lr ở giữa lịch. Mỗi nhánh train tiếp 5k bước với optimizer mới (warmup 500, cosine 5k, lr 3e-5, batch 32) và giữ thống kê chuẩn hoá của 35k. Hai nhánh chỉ khác nhau ở dữ liệu:
+
+- **Có cover100**: 256 ván (100 gốc + 156 DAgger) cộng 100 ván cover100, dataset `zp_red_mid100_dg_cover100`.
+- **Đối chứng**: chỉ 256 ván, dataset `zp_red_mid100_dg`.
+
+Thành phần cover100:
+
+- 100 ván, **toàn bóng** (10 phần, một task "Pick up the red ball…"). Tổng 13.260 khung, trung bình 133 khung mỗi ván.
+- Đã thử 278 seed; ở 176 seed AI tự làm được nên bỏ.
+- Trong 100 ván giữ lại: 72 ván bóng bị đẩy lệch trước khi kẹp, 20 ván thầy nhận lái `before-close`, 8 ván ngẫu nhiên.
+- Ở các ván bị đẩy, bóng lệch trung bình 12 mm (tối đa 18,7 mm). Thầy kéo sai số kẹp từ 111 mm xuống 19 mm.
+
+Thống kê ảnh lệch 0,36 giữa hai nhánh là vô hại: LeRobot thay thống kê ảnh bằng thống kê ImageNet (`use_imagenet_stats`). Vì vậy đối chứng hợp lệ.
+
+### 7.2 Kết quả (144 seed vùng giữa)
+
+| Nhánh | Seed train | Bóng | Hộp |
+|---|---|---|---|
+| 30k | | 63 | 100 |
+| 35k (điểm xuất phát) | | 88 | 106 |
+| 40k cũ (DAgger 10k) | | 88 | 103 |
+| Có cover100 | 1000 | 76 | **120** |
+| Đối chứng | 1000 | 86 | 107 |
+| Có cover100 | 2000 | 81 | **121** |
+| Đối chứng | 2000 | 77 | 110 |
+
+Chênh lệch giữa hai nhánh (có cover100 trừ đối chứng):
+
+| Seed train | Bóng | Hộp |
+|---|---|---|
+| 1000 | −10 | +13 |
+| 2000 | +4 | +11 |
+
+- **Hộp tăng ổn định ở cả hai lần train (+13, +11)**, dù cover100 không có ván hộp nào. Số ván nâng lại được sau khi hụt (`recovered_lift`) ở hộp là 31 so với 19 (seed 1000) và 29 so với 17 (seed 2000). Có lẽ mạng học được cách "căn lại rồi kẹp" và dùng chung cho hộp.
+- **Bóng: không kết luận được.** Chênh −10 rồi +4 đổi dấu. Chỉ riêng đối chứng, đổi seed train đã lệch 86 → 77, tức 9 ván. Hiệu ứng của cover100 lên bóng nhỏ hơn nhiễu train.
+
+Cách mất ở seed 2000:
+
+| Nhánh | Không gắp được | Gắp nhưng không nâng | Nâng rồi fail |
+|---|---|---|---|
+| Có cover100, bóng (63) | 33 | 22 | 8 |
+| Đối chứng, bóng (67) | 37 | 22 | 8 |
+| Có cover100, hộp (23) | 12 | 4 | 7 |
+| Đối chứng, hộp (34) | 17 | 4 | 13 |
+
+Theo dõi từng seed qua hai lần train:
+
+- Có 29 seed bóng mà nhánh có cover100 làm hỏng (đối chứng đạt) ở seed 1000; 21 trong số đó bóng bị đẩy trước khi kẹp. Sang seed 2000, chỉ 15/29 seed còn hỏng.
+- Có 19 seed nhánh có cover100 sửa được ở seed 1000. Sang seed 2000, nhánh có cover100 còn đạt 13, và đối chứng seed 2000 cũng đạt đúng 13.
+
+Danh sách hỏng hay sửa đổi theo từng lần train, nên không thể chỉ ra một nhóm seed cố định mà cover100 làm hỏng.
+
+### 7.3 Vì sao chưa giải thích được bóng không tăng
+
+1. **Nhiễu train lớn hơn hiệu ứng.** Mỗi nhánh mới có 2 lần train. Muốn thấy chênh khoảng 5 ván trên 144 seed thì cần khoảng 4–5 lần train mỗi nhánh, hoặc chấm trên nhiều seed hơn (vùng giữa của bộ 774).
+2. **Dữ liệu cứu không khớp kiểu hỏng thật.**
+   - Cover100 dạy sửa những lần bóng bị đẩy nhẹ, khoảng 12 mm.
+   - Khi chấm, 52/68 ván bóng hỏng của nhánh có cover100 (seed 1000) kết thúc với bóng cách bát hơn 0,5 m, và 45 ván cách hơn 1 m. Bóng đã lăn xa, ngoài vùng mà demo cứu bao phủ.
+   - Thời điểm bị đẩy (bước 55 so với 58) và khoảng r giống nhau, nên thời điểm và vị trí đều khớp. Chỗ không khớp là mức độ hỏng.
+3. **Có dấu hiệu nhỏ là cover100 làm bóng kém đi ở bước cứu.** Ở bóng, `recovered_lift` của nhánh có cover100 thấp hơn đối chứng trong cả hai lần: 11 so với 17, và 15 so với 21. Có thể đoạn thầy lái chen giữa ván (đoạn không có phần đầu do AI lái) làm lệch cách tiếp cận bóng lúc đầu. Đây mới là giả thuyết.
+4. **Chưa xem replay.** Lượt 5D.8 ghi replay 29 seed (`zp_cover_{keep,ctl}_broken.json`). Xem bóng bị đẩy và lăn thế nào là bước tiếp theo để tách giả thuyết 2 và 3.
+
+### 7.4 Có nên train lên 50k?
+
+Không nên, nếu mục tiêu là bóng:
+
+- Thêm bước không làm bóng tăng: 35k = 40k = 88. Báo cáo v2 cũng kết luận chất lượng demo quan trọng hơn số bước.
+- Nhánh hộp đã tăng ổn định ở 5k. Train dài hơn có thể giữ hoặc tăng hộp, nhưng điều đó chỉ đáng thử sau khi đã có số đo nhiễu.
+- Cùng chi phí GPU (khoảng 20 phút cho 5k bước), các việc dưới đây cho nhiều thông tin hơn:
+  - Thêm 1–2 seed train cho mỗi nhánh để đo nhiễu.
+  - Chấm vùng giữa của bộ 774.
+  - Thu ván cứu ở đúng kiểu hỏng thật, tức bóng đã lăn xa (thầy nhận lái sau khi bóng lăn hơn 5 cm, `miss-or-drop`).
+
+### 7.5 Vì sao ACT v2 tăng nhiều mà cover100 thì không
+
+| | ACT v2 (`bao_cao_ai_2026-12-01.md`) | Cover100 |
+|---|---|---|
+| Thay đổi | Ghi lại **toàn bộ** demo bằng một thầy nhất quán (`ScriptedPolicyFinal`) | Thêm 100 đoạn cứu vào 256 ván có sẵn |
+| Quy mô | 1.000 ván (500 hộp + 500 bóng), train 20k bước | 100 ván ≈ 28 % dữ liệu, fine-tune 5k |
+| Bản chất | Sửa chất lượng dữ liệu gốc: mọi ván cùng một cách gắp | Vá thêm các tình huống lệch, ngoài phân bố AI tự gặp |
+| Kết quả | Hộp 615 → 652/774; bóng lên 434 | Hộp +11–13/144; bóng nằm trong nhiễu |
+
+Bản thân ACT v2 cũng gặp đúng hiện tượng này:
+
+- DAgger vòng 1 trên v2 làm hộp giảm 14–19 ván.
+- Thêm 180 ván cứu bóng cho bóng 478–515/774, với nhiễu ±18–20.
+
+Nghĩa là vá thêm ván cứu chỉ cho lợi nhỏ, chìm trong nhiễu. Lợi lớn đến từ việc đổi chất lượng và độ nhất quán của toàn bộ dữ liệu gốc.
+
+Bộ vùng giữa hiện tại đã dùng thầy `ScriptedPolicyFinal` (cùng loại với v2) cho 100 ván gốc. Vì vậy cách tăng tương tự v2 ở đây là thêm **demo gốc** vùng giữa (ví dụ 100 → 300 ván thầy), không phải thêm đoạn cứu.
