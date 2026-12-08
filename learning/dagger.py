@@ -53,6 +53,20 @@ TEACHER_FRAMES_MAX = 400 # thầy mất nhiều bước hơn thế (lòng vòng,
                          # (chạy thử: 1/3 ván thầy dùng tròn 500 khung)
 
 
+OBJECT_REACH_MAX = 0.40  # vật xa trục khớp 1 hơn chừng này (m) lúc bàn giao thì tay không với tới: vùng gắp xa nhất 0,37 m + dư 3 cm.
+                         # Đo seed 7211 (bóng, ACT 30k, miss-or-drop): AI đẩy bóng lệch 219 mm tới r = 0,55 m rồi lăn khỏi bàn, thầy chạy 18 bước
+                         # không kẹp được gì -> trước đây bị tính "teacher_fail" dù thầy không lỗi (chấm thầy 722+722 ván vùng rộng: 100 % đạt).
+
+
+def object_lost(env, size, z0):
+    """Vật đã văng ngoài tầm với của tay (xa trục khớp 1 quá OBJECT_REACH_MAX), ra khỏi mặt bàn hoặc rơi thấp hơn mặt bàn: không ai gắp lại
+    được, ván này không nói gì về chất lượng thầy nên không tính "teacher_fail"."""
+    pos = env.get_box_pos()
+    reach = float(np.hypot(pos[0] - config.PICK_PAN_XY[0], pos[1] - config.PICK_PAN_XY[1]))
+    off_table = bool(np.any(np.abs(pos[:2]) + size / 2 > config.TABLE_HALF))
+    return reach > OBJECT_REACH_MAX or off_table or float(pos[2]) < z0 - 0.01
+
+
 def in_bowl_now(env):
     """Vật không bị kẹp và đã nằm trong lòng bát (theo chiều ngang), có thể chưa nằm yên."""
     box, bowl = env.get_box_pos(), env.get_bowl_pos()
@@ -85,7 +99,7 @@ def make_teacher(env):
 
 def run_episode(seed, members, device, kind, size, task, t_branch, trigger="random", miss_wait=25, record=True, audit=None):
     """Một ván DAgger. members = [(mạng, pre, post), ...]: một mạng, hoặc nhiều checkpoint lái chung (trung bình action, xem
-    eval_policy.act). Trả (kết quả: "ai_ok" / "no_branch" / "no_miss" / "teacher_ok" / "teacher_slow" / "teacher_fail", số bước AI đã lái, danh sách khung).
+    eval_policy.act). Trả (kết quả: "ai_ok" / "no_branch" / "no_miss" / "teacher_ok" / "teacher_slow" / "teacher_fail" / "object_lost", số bước AI đã lái, danh sách khung).
     trigger "random": tách nhánh ở bước t_branch. trigger "after-miss": tách nhánh sau lần khép hụt đầu (xem docstring đầu file).
     record=False: không dựng ảnh cho đoạn thầy (khung = None, chỉ để đếm): dùng khi chỉ muốn thăm dò tỉ lệ, rẻ hơn nhiều trên CPU."""
     seed_everything(seed)                                        # mạng lái có nhiễu (SmolVLA / Diffusion): cố định theo seed
@@ -151,6 +165,8 @@ def run_episode(seed, members, device, kind, size, task, t_branch, trigger="rand
             if info.get("success"):
                 return "ai_ok", t, []
         # 2) thầy tiếp quản, có đủ MAX_EPISODE_STEPS bước của riêng mình
+        if object_lost(env, size, z0) and not in_bowl_now(env):
+            return "object_lost", t, []                          # vật văng ngoài tầm / khỏi bàn: bỏ, không tính thầy hỏng
         env._step_count = 0
         was_in_bowl = in_bowl_now(env)
         teacher = make_teacher(env)
@@ -248,10 +264,10 @@ def main():
             else:
                 log["skipped"].append({"seed": seed, "result": result, "ai_steps": t_ai})
             n = {k: sum(1 for s in log["skipped"] if s["result"] == k)
-                 for k in ("ai_ok", "no_branch", "no_miss", "no_close", "teacher_fail", "teacher_slow", "teacher_nolift", "teacher_in_bowl")}
+                 for k in ("ai_ok", "no_branch", "no_miss", "no_close", "teacher_fail", "teacher_slow", "teacher_nolift", "teacher_in_bowl", "object_lost")}
             print(f"seed {seed}: {result} (AI lái {t_ai} bước, thầy {len(frames)} khung) | đã ghi {len(log['kept'])}/{args.episodes}, "
                   f"AI tự xong {n['ai_ok']}, không tách được {n['no_branch']}, không hụt {n['no_miss']}, không khép {n['no_close']}, thầy hỏng {n['teacher_fail']}, thầy lòng vòng "
-                  f"{n['teacher_slow']}, thầy không kẹp-nâng {n['teacher_nolift']}, vật đã trong bát {n['teacher_in_bowl']}, {time.time() - t0:.0f} s",
+                  f"{n['teacher_slow']}, thầy không kẹp-nâng {n['teacher_nolift']}, vật đã trong bát {n['teacher_in_bowl']}, vật văng ngoài tầm {n['object_lost']}, {time.time() - t0:.0f} s",
                   flush=True)
             seed += args.seed_step
     finally:
