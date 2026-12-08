@@ -26,7 +26,7 @@ MIN_LIFT_M = 0.02   # vật mục tiêu phải được KẸP THẬT (hai má c�
                     # 68,6 mm); ván 8047 red_box nâng 0 mm. Ngưỡng 20 mm cách xa cả hai phía, khớp mốc "nâng >= 2 cm" của bộ chấm.
 
 
-def run_episode(layout, target, cameras):
+def run_episode(layout, target, cameras, env_state=False):
     """Thầy lái một ván có ảnh. Trả (giữ ván?, khung hình, chi tiết).
 
     Giữ khi: đúng vật vào bát, không vật khác vào bát, VÀ vật đó đã được kẹp thật rồi nâng >= MIN_LIFT_M trong lúc kẹp
@@ -41,7 +41,7 @@ def run_episode(layout, target, cameras):
     for _ in range(config.MAX_EPISODE_STEPS):
         with contextlib.redirect_stdout(io.StringIO()):
             action = policy.select_action({"state": obs["state"], "images": {}, "task": task})
-        frames.append(sim_setup.to_frame(env, obs, action, task, cameras))
+        frames.append(sim_setup.to_frame(env, obs, action, task, cameras, env_state))
         obs, _, _, truncated, info = env.step(action)
         if env._grasped:
             grasp_steps += 1
@@ -65,11 +65,13 @@ def main():
     parser.add_argument("--root", required=True)
     parser.add_argument("--repo-id", default="local/so101_four")
     parser.add_argument("--cameras", default="rear,wrist")
+    parser.add_argument("--env-state", action="store_true",
+                        help="ghi thêm observation.environment_state = toạ độ thật của VẬT MỤC TIÊU và bát (thí nghiệm ACT có điều kiện theo mục tiêu)")
     args = parser.parse_args()
     cameras = tuple(c for c in args.cameras.split(",") if c)
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras), root=args.root,
+    ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, args.env_state), root=args.root,
                                robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
                                encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
     log, t0 = {"kept": [], "failed": []}, time.time()
@@ -78,7 +80,7 @@ def main():
             seed = args.seed_start + k * args.seed_step
             layout = four_objects.layout_for_seed(seed)
             for target in four_objects.IDS:
-                ok, frames, detail = run_episode(layout, target, cameras)
+                ok, frames, detail = run_episode(layout, target, cameras, args.env_state)
                 if ok:
                     for frame in frames:
                         ds.add_frame(frame)
@@ -91,7 +93,7 @@ def main():
                       f"giữ {len(log['kept'])}, bỏ {len(log['failed'])}, {time.time() - t0:.0f} s", flush=True)
     finally:
         ds.finalize()
-        log.update(cameras=list(cameras), seed_start=args.seed_start, seed_step=args.seed_step, seconds=round(time.time() - t0))
+        log.update(cameras=list(cameras), env_state=args.env_state, seed_start=args.seed_start, seed_step=args.seed_step, seconds=round(time.time() - t0))
         (Path(args.root) / "record_log.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
     print(f"Xong: {len(log['kept'])} ván, {sum(k['frames'] for k in log['kept'])} khung hình -> {args.root}")
 
