@@ -10,6 +10,7 @@ Bản gọn để báo cáo quá trình. Mô phỏng MuJoCo, tay SO-101 gắp h�
 4. **Nguyên nhân bóng hỏng nằm ở lúc khép kẹp**, không phải đoạn tiếp cận: bóng chỉ chịu sai số cỡ 1 cm; lệch hơn thì ngàm cố định chạm lệch tâm và bóng lăn. Cả hai góc cùng kết luận này.
 5. **Phép chấm có nhiễu**: chấm lại cùng một checkpoint lệch khoảng ±3 ván trên 144 seed (±14 trên 774); đổi seed train lệch ±9 (144 seed) và ±18–20 (774 seed). Chênh lệch nhỏ hơn mức này chưa dùng để kết luận.
 6. **SmolVLA** (nhận lệnh chữ) chưa phân biệt được vật theo lệnh: chọn đúng 11/40, ngang mức ngẫu nhiên 10/40.
+7. **Temporal ensemble giúp bóng** (đoán lại mỗi bước thay vì làm liền 20 action): +10 ván ở cả hai checkpoint train khác nhau, lặp lại được (mục 4.6). Hộp bị kém đi, nên chỉ dùng cho bóng.
 
 ## 2. Cách đọc số
 
@@ -20,6 +21,14 @@ Bản gọn để báo cáo quá trình. Mô phỏng MuJoCo, tay SO-101 gắp h�
 | Vùng giữa (r 22–37 cm, \|góc\| ≤ 60°), seed 2500–2999 | 144 | Chuỗi zone pilot (góc B) | ±3 ván |
 
 Các bộ chấm khác nhau, nên **không so số của bộ này với bộ kia**. Thầy `ScriptedPolicyFinal` (đọc toạ độ thật, không dùng ảnh) đạt 774/774 ở cả hai góc và 144/144 ở vùng giữa.
+
+### 2.1 Model học từ demo như thế nào (ACT)
+
+- Mỗi mẫu train: ảnh camera rear + ảnh cổ tay + 6 góc khớp hiện tại; nhãn là **50 action kế tiếp** của thầy (`chunk_size 50`, khoảng 1,7 giây).
+- Mạng: ResNet18 đọc ảnh, transformer đoán chuỗi 50 action. Loss = **L1(action đoán, action thầy) + hệ số × KL** (phần KL của bộ mã hoá VAE, chỉ dùng lúc train; hệ số là mặc định của LeRobot, chưa ghi lại số cụ thể).
+- Lúc chạy: đoán 50 action, làm **20 action** (`n_action_steps 20`) rồi mới nhìn ảnh lại. Loss chỉ so với action thầy, không có thông tin "kẹp lệch 5 mm thì hỏng".
+- Số lần model nhìn dữ liệu = bước × batch. ACT 30k bước, batch 32 = 960.000 mẫu. Bộ 100 ván vùng giữa có 12.726 khung, nên khoảng **75 lượt qua dữ liệu** (đã cố ý để dễ học thuộc). Bộ 1.000 ván cả bàn, 20k bước, chỉ vài lượt.
+- Lineage dữ liệu: 100 ván thầy (50 hộp + 50 bóng) → 30k bước; + 156 ván DAgger = 256 ván → 35k và 40k; + 100 ván cứu bóng (cover100) → 40k bản cover100. Mọi bước fine-tune chạy từ trọng số 35k, optimizer mới, lr 3e-5 giảm cosine, batch 32.
 
 ## 3. Góc A (camera rear cũ)
 
@@ -91,7 +100,21 @@ Chấm cùng checkpoint cover100 (bóng) ba lần trên cùng 144 seed: **76, 79
 - AI làm bóng lệch ở bước 57 (trung vị), trễ thầy khoảng 15 bước. Replay (xem tay): AI tới đúng bóng, ngàm cố định chạm bóng rồi bóng lăn hoặc kẹp trượt; ván đạt đa phần là lần đầu trượt rồi thử lại mới gắp được.
 - Tỉ lệ đạt theo độ lệch ngang giữa đầu kẹp và điểm khép chuẩn của thầy (432 ván bóng, chỉ đáng tin ở dưới 20 mm): 0–5 mm: 84 %; 5–10 mm: 67 %; 10–15 mm: 38 %; 15–20 mm: 24 %. **Bóng 4 cm chịu sai số cỡ 1 cm.**
 - Cách mất ở 199 ván hỏng: 97 ván không kẹp được, 87 ván kẹp mà không nhấc lên, 15 ván nhấc rồi làm rơi.
-- Chạy `--temporal-ensemble 0.01` (đoán lại mỗi bước): bóng **88** (so với 76–79), ván bóng bị đẩy trước khi kẹp giảm từ 65 xuống 36, nhưng **hộp tụt từ 120 xuống 92**. Mới chạy một lần; cần chấm lại. Nếu đứng vững thì dùng riêng cho bóng.
+- Chạy `--temporal-ensemble 0.01` (đoán lại mỗi bước, trộn các lần đoán chồng nhau): xem 4.6.
+
+### 4.6 Temporal ensemble cho bóng (đo ngày 08/12)
+
+Cùng 144 seed vùng giữa, checkpoint cover100, chỉ đổi cách chạy: đoán lại mỗi bước thay vì làm liền 20 action.
+
+| Checkpoint (seed train) | Làm liền 20 action | Temporal ensemble 0.01 | Tăng |
+|---|---|---|---|
+| 1000 | 76 / 79 / 78 | 88 / 88 / 87 | +10 |
+| 2000 | 81 | 93 / 89 | +10 |
+
+- Lặp lại ở cả hai checkpoint train khác nhau, và các lần chấm lại của cùng checkpoint khít nhau (87–88; 89–93), nên đây là hiệu ứng thật, không phải nhiễu.
+- Phù hợp nguyên nhân đã tìm: làm liền 20 action không nhìn lại ảnh nên đẩy bóng; đoán lại mỗi bước giảm ván bóng bị đẩy trước khi kẹp từ 65 xuống 36 (checkpoint 1000).
+- **Hộp kém đi** (checkpoint 1000: 92 so với 120; checkpoint 2000 chưa chấm hộp), nên chỉ dùng cho bóng.
+- Giới hạn: chỉ 144 seed vùng giữa; chưa chấm 774 seed; chỉ có một số làm-liền cho checkpoint 2000. Mức 61–65 % ở vùng giữa không so thẳng với 55–60 % ở các bộ chấm khác.
 
 ### 4.5 SmolVLA góc B (nhận lệnh chữ)
 
@@ -121,7 +144,7 @@ Danh sách seed hỏng theo từng lần chấm; bảng "sửa được / hỏng
 
 ## 7. Hướng tiếp theo
 
-1. Chấm lại temporal ensemble cho bóng hai lần (khoảng 8 phút mỗi lần) để biết mức +10 ván có thật không.
+1. Temporal ensemble cho bóng đã lặp lại ở hai checkpoint (mục 4.6). Việc còn lại là chấm trên bộ 774 seed nếu cần số chính thức, và dùng riêng cho bóng (hộp giữ làm liền 20 action).
 2. Xem hai replay AI (`zp_cover_{keep,ctl}_broken`) cạnh replay thầy (`zp_teacher_mid_push`) trên các seed 2551, 2605, 2735, 2798, 2845, 2880: AI làm gì trong khoảng bước 42–57.
 3. Không train thêm lên 50k hay 100k cho bóng (không thấy tác dụng); nếu tiếp tục, ưu tiên thay đổi cách làm lúc khép (ví dụ ván dạy thử lại, cách chấm đoán lại thường xuyên hơn).
 4. Chưa làm: nối ACT B lên 60k, tay thật (`chuan_bi_tay_that.md`), chấm vùng giữa trên bộ 774.
@@ -130,4 +153,4 @@ Danh sách seed hỏng theo từng lần chấm; bảng "sửa được / hỏng
 
 | Project | What I did | Plan next | Issue |
 |---|---|---|---|
-| VLA | Angle A, ACT v2: box 652/774 (84.2%), ball 434/774 (56.1%), about 490 with recovery demos; SmolVLA behind ACT on box (498/774). Angle B (closer to the real setup), mid-zone pilot (144 seeds): 100 zone-specific demos reach box 100 and ball 63; DAgger lifts ball to 88; a 100-episode ball rescue set lifts box to about 120 but leaves ball within noise. Re-evaluating one checkpoint three times gives 76/79/78, so differences under about 10 episodes are noise. Ball is stuck near 55-60% on both angles; failures happen at gripper closing (the ball tolerates about 1 cm). | Re-run temporal-ensemble evaluation for the ball (88 vs 76-79, box drops 120 to 92); compare AI and teacher replays on the failing seeds. | Training and evaluation noise is as large as most improvements; more steps and more data no longer move the ball score. |
+| VLA | Angle A, ACT v2: box 652/774 (84.2%), ball 434/774 (56.1%), about 490 with recovery demos; SmolVLA behind ACT on box (498/774). Angle B (closer to the real setup), mid-zone pilot (144 seeds): 100 zone-specific demos reach box 100 and ball 63; DAgger lifts ball to 88; a 100-episode ball rescue set lifts box to about 120 but leaves ball within noise. Re-evaluating one checkpoint three times gives 76/79/78, so differences under about 10 episodes are noise. Ball is stuck near 55-60% on both angles; failures happen at gripper closing (the ball tolerates about 1 cm). | Evaluate the ball-only temporal-ensemble setting on the full 774 seeds; compare AI and teacher replays on the failing seeds. Result so far: running the policy with temporal ensemble (re-predict every step) lifts the ball from about 78 to about 88 on one checkpoint and from 81 to about 91 on another (+10 on both, repeated), while the box drops (120 to 92 on one checkpoint). | Training and evaluation noise is as large as most improvements; more steps and more data no longer move the ball score. |
