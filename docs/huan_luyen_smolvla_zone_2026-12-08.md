@@ -67,3 +67,18 @@ Nguồn nghiên cứu: tài liệu LeRobot 0.7.0 (`AGENT_GUIDE.md` mục 6-7, `d
 - 50 ván phục hồi (ghi sau checkpoint đầu).
 - DAgger cho SmolVLA nếu cần (khung `dagger.py` hiện cho ACT; SmolVLA cần chạy trên GPU).
 - Chấm 774 seed theo quy ước trước khi chốt số.
+
+## 7. Phương án 8 lượt qua dữ liệu (thay cho 10,1)
+
+Chỉ cần đổi **số bước**: `STEPS = round(8 × 95 081 / 32) ≈ 23 800`, làm tròn **24 000** (≈ 8,08 lượt). Lịch lr tự co theo (`scheduler_decay_steps = steps`), warmup vẫn 1000, batch giữ 32, mọi tham số khác không đổi. Lưu mỗi 4 000 bước (`SAVE_FREQ = 4000`) cho ra 6 mốc đều (4k ... 24k); chấm mốc 12k và 24k (`MOCS = ('012000', '024000')`, `LCK = '024000'`). Thời gian giảm 20% so với 30k. Cách khác cùng 8 lượt: giữ 30k bước nhưng batch ≈ 25 (không nên: lẻ, và đổi bộ nhớ/tốc độ).
+
+## 8. Dọn Drive trước khi train (chưa xoá gì; bạn tự quyết)
+
+Công cụ Drive ở đây không đọc được dung lượng thư mục, nên ô 1.4 của notebook in `df` + `du` theo thư mục. Danh sách để cân nhắc, theo mức "ít cần lại" (xác nhận bằng số đo ở 1.4):
+
+1. `zone_pilot/train/zp_mid_cover100_*` (6 thư mục thử fine-tune/đối chứng ngày 08/12, ACT): nếu đã có kết quả trong báo cáo, chỉ cần giữ thư mục `pretrained_model` của mốc cuối; có thể xoá `training_state` và các mốc trung gian.
+2. `zone_pilot/train/zp_act_mid100/checkpoints/`: giữ 030000 (nguồn DAgger), xoá 005000-025000 nếu không còn chấm lại.
+3. `vla/cam_b/outputs` và `vla/cam_b/datasets` (chuỗi cũ): nặng nhất khả năng cao; giữ kết quả/báo cáo, bỏ checkpoint và dataset đã có bản gốc ở máy nhà (`D:/vla`).
+4. `vla/replays`, `vla/replays_gz`: chỉ xoá nếu bản trên máy nhà còn.
+5. `zone_pilot/datasets/*.zip` (dg_*.zip ~120 MB tổng) và `zp_smol_v1.zip` (660 MB): **giữ** (notebook SmolVLA cần `zp_smol_v1.zip`).
+Quy tắc: xoá vào thùng rác Drive vẫn tính dung lượng cho tới khi bạn **dọn thùng rác**.
