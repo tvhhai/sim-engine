@@ -46,7 +46,7 @@ So run 100 demo với run 1.000 demo bằng cách chấm riêng trên cùng vùn
 
 - 600 demo: 400 một vật (100 mỗi loại hộp/bóng × đỏ/xanh), 150 bối cảnh trộn, 50 phục hồi (ghi sau checkpoint đầu).
 - Bối cảnh trộn 150: 30% cùng hình khác màu, 30% khác hình cùng màu, 40% bốn vật + vật nhiễu; bố cục ghép đôi, vật cách nhau >= 12 cm, không cản kẹp.
-- Batch 32, 20k bước (~6,3 lượt trên ~100k khung), ước 8-12 giờ, 23-33 units. Chạy thử 200 bước để đo s/bước trước khi chốt.
+- Batch 32, **30k bước** (≈ 10,1 lượt trên 95 081 khung; chốt 08/12, kế hoạch đầu ghi 20k). Vùng demo r 20-37 cm, |góc| <= 90° (rộng hơn vùng giữa của ACT). Chạy thử 200 bước để đo s/bước trước khi chốt giờ train; chi tiết cấu hình, hồ sơ cần ghi và rủi ro bộ nhớ L4: [huan_luyen_smolvla_zone_2026-12-08.md](huan_luyen_smolvla_zone_2026-12-08.md).
 
 ## 6. Dữ liệu đã ghi và notebook (giai đoạn 1)
 
