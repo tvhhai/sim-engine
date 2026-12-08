@@ -502,6 +502,12 @@ function reachInfo(fs) {
 function replayObjects(fr) {
   return fr.objects?.length ? fr.objects : [{type:"box", color:"#d9363e", pos:fr.box, quat:bq(fr)}];
 }
+// Vật mục tiêu là bóng hay hộp: bóng LĂN (không có "nghiêng/lật", dịch chuyển không chạm vẫn là đang lăn), hộp bị ĐẨY / TRƯỢT / NGHIÊNG.
+function targetKind(fr) {
+  const objs = replayObjects(fr), t = objs.find(o => o.id !== undefined && o.id === fr.target_id) || objs[0];
+  const ball = t?.type === "sphere";
+  return { ball, noun: ball ? "Bóng" : "Hộp", lower: ball ? "bóng" : "hộp" };
+}
 function objectFaces(obj) {
   if (obj.type !== "sphere") {
     const v = boxV(obj.pos, obj.quat, obj.size ? obj.size / 2 : S.box_half);
@@ -627,12 +633,16 @@ function drawInfo(fr, fs) {
   if (!learned && !wait && fr.ps >= 0.75 * lim) al += `<div class="alert warn">Phase đã chạy <b>${fr.ps}/${lim}</b> bước: sắp timeout, cả ván có ${S.max_steps} bước.</div>`;
   // Cảnh báo 3: hộp vừa bị đẩy
   const mv = dist(fr.box, prev.box);
-  if (!fr.gr && mv > 0.002) al += `<div class="alert bad"><b>Hộp vừa bị đẩy ${cm(mv)} cm</b> trong bước này${fr.ct.length ? " (chạm: <b>" + fr.ct.join(", ") + "</b>)" : ""}.</div>`;
+  const tk = targetKind(fr);
+  if (!fr.gr && mv > 0.002) {
+    const how = fr.ct.length ? "bị đẩy" : (tk.ball ? "đang lăn (không còn chạm gì, theo quán tính)" : "trượt (không còn chạm gì)");
+    al += `<div class="alert bad"><b>${tk.noun} ${fr.ct.length ? "vừa " : ""}${how} ${cm(mv)} cm</b> trong bước này${fr.ct.length ? " (chạm: <b>" + fr.ct.join(", ") + "</b>)" : ""}.</div>`;
+  }
   // Cảnh báo 4: hộp đã lệch so với ban đầu trước khi kẹp
   const off = Math.hypot(fr.box[0]-box0[0], fr.box[1]-box0[1]);
-  if (!fr.gr && (learned ? !ph_after_grasp() : ph <= 4) && off > 0.01) al += `<div class="alert warn">Hộp đã lệch <b>${cm(off)} cm</b> so với vị trí ban đầu, trước khi được kẹp.</div>`;
+  if (!fr.gr && (learned ? !ph_after_grasp() : ph <= 4) && off > 0.01) al += `<div class="alert warn">${tk.noun} đã ${tk.ball ? "lăn lệch" : "lệch"} <b>${cm(off)} cm</b> so với vị trí ban đầu, trước khi được kẹp.</div>`;
   // Cảnh báo: hộp bị nghiêng/lật trước khi kẹp
-  if (!fr.gr && tiltDeg(fr) > 3) al += `<div class="alert bad"><b>Hộp đang bị nghiêng ${tiltDeg(fr).toFixed(0)}°</b> (bị lật/gạt)${fr.ct.length ? ", đang chạm: <b>" + fr.ct.join(", ") + "</b>" : ""}.</div>`;
+  if (!tk.ball && !fr.gr && tiltDeg(fr) > 3) al += `<div class="alert bad"><b>Hộp đang bị nghiêng ${tiltDeg(fr).toFixed(0)}°</b> (bị lật/gạt)${fr.ct.length ? ", đang chạm: <b>" + fr.ct.join(", ") + "</b>" : ""}.</div>`;
   // Cảnh báo 5: tay đang chạm bát
   if ((fr.bc || []).length) al += `<div class="alert warn"><b>Tay đang chạm bát</b>: <b style="color:${BOWLC}">${fr.bc.join(", ")}</b>. Bát có thể cản tay hoặc bị đẩy lệch.</div>`;
   const r = reasonOf(fr);
@@ -644,9 +654,9 @@ function drawInfo(fr, fs) {
   const tl = tiltDeg(fr), tilted = tl > 3;
   let html = al + `<div class="sec">ĐÍCH <em>tay đang nhắm tới đâu (mét)</em></div>
     <table class="ct"><thead><tr><th></th><th>x</th><th>y</th><th>z</th></tr></thead><tbody>
-      ${row("Tay", "var(--hand)", fr.ee)}${row("Đích", "var(--goal)", fr.tg)}${row("Tay − đích", "var(--muted)", dv3)}${row("Hộp", "var(--box)", fr.box)}${row("Bát", "var(--bowl)", S.bowl)}
+      ${row("Tay", "var(--hand)", fr.ee)}${row("Đích", "var(--goal)", fr.tg)}${row("Tay − đích", "var(--muted)", dv3)}${row(tk.noun, "var(--box)", fr.box)}${row("Bát", "var(--bowl)", S.bowl)}
     </tbody></table>
-    <div class="note" style="margin-top:2px">Bát: đáy z=${S.bowl[2].toFixed(2)}, miệng z=${(S.bowl[2]+S.bowl_height).toFixed(2)}, lòng rộng ±${(S.bowl_radius*100).toFixed(1)} cm. Hộp nghiêng <span class="${tilted ? "hlb" : ""}">${tl.toFixed(1)}°</span> so với phương thẳng đứng${tilted ? " (đang bị nghiêng/lật)" : ""}.</div>`;
+    <div class="note" style="margin-top:2px">Bát: đáy z=${S.bowl[2].toFixed(2)}, miệng z=${(S.bowl[2]+S.bowl_height).toFixed(2)}, lòng rộng ±${(S.bowl_radius*100).toFixed(1)} cm. ${tk.ball ? "Bóng tròn nên không có góc nghiêng." : `Hộp nghiêng <span class="${tilted ? "hlb" : ""}">${tl.toFixed(1)}°</span> so với phương thẳng đứng${tilted ? " (đang bị nghiêng/lật)" : ""}.`}</div>`;
   let status = `<div class="note">${learned ? "Mạng ra lệnh góc khớp trực tiếp. Replay này không có đích IK." : "Bước này không có đích IK."}</div>`;
   if (d !== null) {
     const hasThreshold = Number.isFinite(fr.th) && fr.th > 0;
@@ -713,10 +723,10 @@ function drawChk(fr) {
   const b0 = F()[0].box, dx = fr.box[0] - b0[0], dy = fr.box[1] - b0[1], dz = fr.box[2] - b0[2], off = Math.hypot(dx, dy);
   const carried = fr.gr || ph_after_grasp(fr);
   const oc = carried ? "" : off > 0.01 ? "hlb" : off > 0.005 ? "hlw" : "hlg";
-  h += `<div class="note" style="margin:8px 0 3px"><b>Hộp có bị lệch không?</b> (so với bước 0)</div>`;
+  h += `<div class="note" style="margin:8px 0 3px"><b>${targetKind(fr).noun} có bị lệch không?</b> (so với bước 0)</div>`;
   h += `<div class="kv mono"><b>ban đầu</b><span>${f3(b0)}</span><b>hiện tại</b><span>${f3(fr.box)}</span><b>lệch ngang</b><span class="${oc}">${cm(off)} cm</span> <b>(dx, dy, dz)</b><span>${(dx*100).toFixed(1)}, ${(dy*100).toFixed(1)}, ${(dz*100).toFixed(1)} cm</span></div>`;
-  h += carried ? `<div class="note">Hộp đã được kẹp/mang đi nên dịch chuyển là chủ ý.</div>`
-    : off > 0.01 ? `<div class="alert bad" style="margin-top:3px">Hộp bị đẩy lệch <b>${cm(off)} cm</b> khi chưa được kẹp: hướng đích sẽ lệch theo.</div>` : `<div class="note">Hộp gần như đứng yên (lệch &lt; 0.5 cm là bình thường).</div>`;
+  h += carried ? `<div class="note">${targetKind(fr).noun} đã được kẹp/mang đi nên dịch chuyển là chủ ý.</div>`
+    : off > 0.01 ? `<div class="alert bad" style="margin-top:3px">${targetKind(fr).noun} ${targetKind(fr).ball ? "bị đẩy / lăn lệch" : "bị đẩy lệch"} <b>${cm(off)} cm</b> khi chưa được kẹp: hướng đích sẽ lệch theo.</div>` : `<div class="note">${targetKind(fr).noun} gần như đứng yên (lệch &lt; 0.5 cm là bình thường).</div>`;
   const pu = PUSH[ep];
   h += pu ? `<div class="note" style="margin-top:3px">Bị đẩy lần đầu ở <a href="#" id="jmpPush"><b>bước ${F()[pu].t}</b> (phase ${F()[pu].ph})</a> bởi <b>${F()[pu].ct.join(", ") || "?"}</b>.</div>` : `<div class="note" style="margin-top:3px">Không bị đẩy trước khi kẹp.</div>`;
   h += reachInfo(F());
