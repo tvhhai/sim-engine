@@ -1,7 +1,7 @@
 # Báo cáo vùng giữa (zone_pilot): DAgger và nhánh đối chứng
 
 2026-12-07 · Mô phỏng MuJoCo, tay SO-101, camera góc B (`SIM_REAR_CAM=b`, rear + wrist) · Notebook `learning/colab/so101_zone_pilot_colab.ipynb` ·
-Kế hoạch gốc: [ke_hoach_vung_giua_2026-12-07.md](ke_hoach_vung_giua_2026-12-07.md) ·
+Kế hoạch gốc: `ke_hoach_vung_giua_2026-12-07.md` ·
 Số liệu gốc: file chấm `zp_*_mid.json` và nhật ký `*_dagger_log.json` trên Drive `MyDrive/vla/zone_pilot/` (`eval/`, `report/`).
 
 Vùng giữa: r 22–37 cm quanh gốc tay (0, -0,15), |góc| ≤ 60°. Chấm trên 144 seed validation (2500–2999), `--quick` (300 bước), `n_action_steps` 20, một lần chấm mỗi checkpoint.

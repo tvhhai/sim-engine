@@ -177,7 +177,7 @@ hoặc khép hàm tăng thêm. Train 58 cảnh-vật (seed 3000–5999), validat
 2. Hằng số chỉnh theo seed cụ thể (24 bước theo seed 55 / 1018, dải 3/12 mm theo 2278, ngưỡng 180 bước theo 2447) được bảo vệ bằng cơ chế chọn trên bản sao và bằng kết quả 160/160 ngoài bộ,
    nhưng chưa được chứng minh tổng quát cho kích thước vật khác 4 cm.
 3. Thầy chọn đường theo kết quả thử, trong khi ACT chỉ thấy ảnh và góc khớp. Ở ranh giới giữa hai cách làm (giữ roll −87° hay kéo vòng cung), mạng có thể học lưng chừng (dữ liệu đa mốt).
-4. Tỉ lệ đo thầy với lệnh điều khiển sạch; năng lực của ACT và SmolVLA phải đo riêng theo từng checkpoint (xem [bao_cao_ai_2026-12-01.md](bao_cao_ai_2026-12-01.md)).
+4. Tỉ lệ đo thầy với lệnh điều khiển sạch; năng lực của ACT và SmolVLA phải đo riêng theo từng checkpoint (xem `bao_cao_ai_2026-12-01.md`).
 5. Quỹ đạo cho hộp sát giới hạn khớp 1 (seed 55, 1022: 456 và 369 bước) vẫn là các ván dài nhất.
 6. Seed còn có pha lặp: hộp 14 ván, bóng 4 ván.
 

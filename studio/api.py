@@ -33,7 +33,14 @@ def scene_from_source(store, source, index=0):
 
 
 # Tài liệu lưu trữ, không hiện trong Studio: README gốc của repo upstream (ảnh và hướng dẫn của bản pygame cũ).
-HIDDEN_DOCS = {"upstream_README"}
+HIDDEN_DOCS = {"upstream_README"} | {
+    # Ẩn TẠM (08/12/2026) để màn "Hướng dẫn" gọn khi báo cáo: thông tin đã nằm trong bao_cao_tong_hop_2_goc_2026-12-08 hoặc chưa liên quan.
+    # File vẫn còn trong docs/ và git; bỏ tên khỏi tập này để hiện lại.
+    "bao_cao_ai_2026-12-01", "bao_cao_tom_tat", "bao_cao_act_goc_b_2026-12-07",
+    "bao_cao_smolvla_10k_2026-12-06", "bao_cao_smolvla_pilot_15k_2026-12-06",
+    "ke_hoach_vung_giua_2026-12-07", "giai_doan_lenh_chu", "chuan_bi_tay_that",
+    "so_tay_ai", "so_tay_debug_ai",
+}
 
 
 def docs_list():

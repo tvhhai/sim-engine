@@ -23,7 +23,7 @@ Các bộ chấm khác nhau, nên **không so số của bộ này với bộ ki
 
 ## 3. Góc A (camera rear cũ)
 
-Nguồn: [bao_cao_tom_tat.md](bao_cao_tom_tat.md), [bao_cao_ai_2026-12-01.md](bao_cao_ai_2026-12-01.md).
+Nguồn: `bao_cao_tom_tat.md`, `bao_cao_ai_2026-12-01.md`.
 
 | Mạng | Hộp | Bóng | Ghi chú |
 |---|---:|---:|---|
@@ -45,7 +45,7 @@ Kết luận của góc A:
 
 ## 4. Góc B (camera gần bố trí thật)
 
-Nguồn: [bao_cao_act_goc_b_2026-12-07.md](bao_cao_act_goc_b_2026-12-07.md), [bao_cao_smolvla_10k_2026-12-06.md](bao_cao_smolvla_10k_2026-12-06.md), [bao_cao_zone_dagger_2026-12-07.md](bao_cao_zone_dagger_2026-12-07.md).
+Nguồn: `bao_cao_act_goc_b_2026-12-07.md`, `bao_cao_smolvla_10k_2026-12-06.md`, [bao_cao_zone_dagger_2026-12-07.md](bao_cao_zone_dagger_2026-12-07.md).
 
 ### 4.1 ACT từ đầu trên cả bàn (1.000 demo, s200)
 
@@ -124,7 +124,7 @@ Danh sách seed hỏng theo từng lần chấm; bảng "sửa được / hỏng
 1. Chấm lại temporal ensemble cho bóng hai lần (khoảng 8 phút mỗi lần) để biết mức +10 ván có thật không.
 2. Xem hai replay AI (`zp_cover_{keep,ctl}_broken`) cạnh replay thầy (`zp_teacher_mid_push`) trên các seed 2551, 2605, 2735, 2798, 2845, 2880: AI làm gì trong khoảng bước 42–57.
 3. Không train thêm lên 50k hay 100k cho bóng (không thấy tác dụng); nếu tiếp tục, ưu tiên thay đổi cách làm lúc khép (ví dụ ván dạy thử lại, cách chấm đoán lại thường xuyên hơn).
-4. Chưa làm: nối ACT B lên 60k, tay thật ([chuan_bi_tay_that.md](chuan_bi_tay_that.md)), chấm vùng giữa trên bộ 774.
+4. Chưa làm: nối ACT B lên 60k, tay thật (`chuan_bi_tay_that.md`), chấm vùng giữa trên bộ 774.
 
 ## 8. Dòng báo cáo tuần (tiếng Anh)
 
