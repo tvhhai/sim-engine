@@ -21,6 +21,29 @@ def objects(count=5):
 
 
 class LabSceneTests(unittest.TestCase):
+    def test_high_box_requires_support_inside_bowl(self):
+        import mujoco
+
+        boxes = [dict(obj, type="box", size=.04) for obj in objects(2)]
+        env = SO101PickPlaceEnv(render_images=False, lab_objects=boxes, target_id="obj-1")
+        self.addCleanup(env.close)
+        env.reset(seed=0, options={"bowl_xy": [-.21, -.15], "skip_settle": True})
+        xy = env.get_bowl_pos()[:2]
+        for obj in env.lab_objects:
+            env.select_lab_target(obj)
+            height = .485 if obj["id"] == "obj-1" else .444
+            adr = env._box_qpos_adr
+            env.data.qpos[adr:adr + 3] = [*xy, height]
+        env.select_lab_target(next(obj for obj in env.lab_objects if obj["id"] == "obj-1"))
+        mujoco.mj_step(env.model, env.data, nstep=150)
+        self.assertGreater(env.get_box_pos()[2], env.get_bowl_pos()[2] + env.bowl_height)
+        self.assertTrue(env._get_info()["success"])
+
+        # Giữ nguyên XY và vận tốc, nhấc vật khỏi chồng: chỉ riêng vị trí trên khay chưa đủ để đạt.
+        env.data.qpos[env._box_qpos_adr + 2] += .02
+        mujoco.mj_forward(env.model, env.data)
+        self.assertFalse(env._get_info()["success"])
+
     def test_five_objects_are_physical_bodies_with_selected_target(self):
         env = SO101PickPlaceEnv(render_images=False, lab_objects=objects(), target_id="obj-1")
         try:
