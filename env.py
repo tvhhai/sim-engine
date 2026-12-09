@@ -357,6 +357,31 @@ class SO101PickPlaceEnv(gym.Env):
             n += 1
         return obs, info, n
 
+    def _supported_stack_in_bowl(self):
+        """Lần theo tiếp xúc chịu lực từ đáy khay tới vật đang chấm, kể cả qua nhiều tầng."""
+        bodies = {self.model.body(obj["body"]).id for obj in self.lab_objects}
+        base = self.model.geom("bowl_base").id
+        supports = {}
+        for contact in self.data.contact:
+            if contact.dist > 0 or contact.efc_address < 0:
+                continue
+            normal_z = contact.frame[2]
+            if abs(normal_z) < 0.5:  # Bỏ tiếp xúc ngang giữa các vật hoặc với thành khay.
+                continue
+            lower, upper = (contact.geom1, contact.geom2) if normal_z > 0 else (contact.geom2, contact.geom1)
+            bottom, top = self.model.geom_bodyid[[lower, upper]]
+            if top in bodies and (lower == base or bottom in bodies):
+                supports.setdefault(bottom, set()).add(top)
+
+        supported = set()
+        pending = list(supports.get(self._bowl_body, ()))
+        while pending:
+            body = pending.pop()
+            if body not in supported:
+                supported.add(body)
+                pending.extend(supports.get(body, ()))
+        return self._box_body in supported
+
     def _get_info(self):
         """Thông tin phụ (không đưa vào policy AI): vị trí vật thể và cờ THÀNH CÔNG.
 
@@ -367,6 +392,7 @@ class SO101PickPlaceEnv(gym.Env):
                ngang thành bát (xy >= lòng bát) và cao hơn miệng, nên vẫn bị loại bởi điều 1 và 2
             3. hộp đã được THẢ ra (không còn bị kẹp giữ)
             4. hộp đã nằm yên (tốc độ < SETTLED_SPEED), nên hộp đang rơi hay nảy chưa tính
+        Trong cảnh Lab nhiều vật, vật cao hơn ngưỡng ở điều 2 vẫn đạt nếu nằm chồng trên các vật tựa vào đáy khay.
         Đây chính là chỗ "chấm điểm" một episode thành công hay không.
         """
         box_pos = self.data.xpos[self._box_body].copy()
@@ -380,6 +406,9 @@ class SO101PickPlaceEnv(gym.Env):
         in_z = bowl_pos[2] < box_pos[2] < rim_z - config.BOX_IN_BOWL_MARGIN
         released = not self._grasped
         settled = box_speed < config.SETTLED_SPEED
+        if (len(self.lab_objects) > 1 and in_xy and released and settled
+                and box_pos[2] >= rim_z - config.BOX_IN_BOWL_MARGIN):
+            in_z = self._supported_stack_in_bowl()
         success = in_xy and in_z and released and settled
 
         return {
