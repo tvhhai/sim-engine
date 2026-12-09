@@ -55,6 +55,9 @@ class ScriptedPolicy(BasePolicy):
     # Đo 274 seed: 271 -> 271 (1018 hết hỏng, 55 hỏng: seed mong manh, bản cũ cũng rơi hộp 2 lần khi nhấc); 14 seed sát đế chậm hơn 30+ bước.
     # Khoá khớp mà không khởi tạo khớp 1: seed 14 kẹt ở phase 6 (270/274)
     PAN_BEARING_PHASES = (6,)
+    # Lab 4 vật: từ bát -95° tới bóng +103°, đường thẳng TCP đi qua trục vai. Quay trên cao trước khi chạy IK.
+    HANDOFF_PAN_MIN = math.pi / 2
+    HANDOFF_PAN_STEP = math.radians(4)
     PAN_BEARING_DEG = 30.0     # chỉ khởi tạo lại khi hướng đích lệch góc khớp 1 hiện tại hơn chừng này
     PHASE5_ADAPTIVE_Z = False  # True: phase 5 cũng hạ độ cao nhấc xuống mức tới được. Đo 200 seed: 192-194/200 (xấu hơn), nên TẮT
     PHASE1_ADAPTIVE_Z = True   # phase 1 hạ độ cao đích xuống mức tới được
@@ -328,6 +331,7 @@ class ScriptedPolicy(BasePolicy):
         """Gọi mỗi đầu episode: đưa policy về phase 0."""
         # Giữ khoảng hở đã hiệu chỉnh so với miệng bát: cảnh Lab bát 8 cm cần nâng đích thêm 4 cm.
         rise = max(0.0, self.env.bowl_height - config.BOWL_HEIGHT)
+        self._handoff_q = None
         self._carry_z = self.CARRY_Z + rise
         self._place_z = self.PLACE_Z + rise
         self._profile_alt = False
@@ -373,11 +377,22 @@ class ScriptedPolicy(BasePolicy):
         if self.unreachable:
             self._phase = 10
 
+    def retract_from_completed_pick(self):
+        """Rút tay khi vật vừa nằm yên trong bát giữa lượt tiếp cận lại."""
+        self._handoff_q = None
+        self._phase, self._phase_step = 9, 0
+
     def start_from_raised_pose(self):
         """Nối lượt gắp khi tay vừa rút khỏi bát và vẫn đang ở trên cao."""
         if self.unreachable:
             return
         self._phase = 1
+        dx, dy = self.env.get_box_pos()[:2] - config.PICK_PAN_XY
+        bearing = np.clip(math.atan2(dx, dy), self._jnt_lo[0], self._jnt_hi[0])
+        joints = self.data.qpos[self._qpos_adr].copy()
+        if abs(bearing - joints[0]) > self.HANDOFF_PAN_MIN:
+            self._handoff_q = joints
+            self._handoff_pan = bearing
         self._smoothed_action = self._build_action_from_current()
         grip = (self.data.ctrl[5] - config.GRIPPER_CLOSED_RAD) / (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD)
         self._prev_grip = float(np.clip(2.0 * grip - 1.0, -1.0, 1.0))
@@ -392,6 +407,16 @@ class ScriptedPolicy(BasePolicy):
         self.last_exit = None                                  # đặt lại mỗi bước; _move_toward ghi lý do nếu phase kết thúc ở bước này
         if self._place_hold_action is not None:
             return self._place_hold_action.copy()
+
+        if self._handoff_q is not None and self._phase == 1:
+            pan = self.data.qpos[self._qpos_adr[0]]
+            delta = self._handoff_pan - pan
+            if abs(delta) > self.HANDOFF_PAN_STEP:
+                self._handoff_q[0] = pan + np.clip(delta, -self.HANDOFF_PAN_STEP, self.HANDOFF_PAN_STEP)
+                self._current_joint_targets = self._handoff_q
+                self._gripper_target = 1.0
+                return self._build_action()
+            self._handoff_q = None
 
         box_pos = self.env.get_box_pos()
         bowl_pos = self.env.get_bowl_pos()

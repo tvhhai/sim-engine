@@ -367,6 +367,11 @@ class Recorder:
         ps = 0
         ready_for_next = False
         for step in range(1, config.MAX_EPISODE_STEPS + 1):
+            # Vật có thể tự lọt xuống lòng bát lúc tay đang tiếp cận lại. Rút tay bằng đường thả thông thường.
+            if continue_scene and info["success"] and 1 <= policy._phase <= 4:
+                retract = getattr(policy, "retract_from_completed_pick", None)
+                if retract is not None:
+                    retract()
             before = policy._phase
             self.target = None
             with contextlib.redirect_stdout(io.StringIO()):   # chặn print debug của policy
