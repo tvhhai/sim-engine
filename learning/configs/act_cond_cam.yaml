@@ -1,0 +1,25 @@
+# ACT có điều kiện toạ độ mục tiêu, toạ độ do CAMERA đo (HSV, learning/cam_state.py), góc camera rear B + camera cổ tay. Train TỪ ĐẦU.
+#   dataset: zp_smol_v1 (656 ván, bốn lệnh hộp/bóng x đỏ/xanh lá) đã thêm observation.environment_state bằng learning/add_cam_state.py
+#   python -m sim_engine.learning.train sim_engine/learning/configs/act_cond_cam.yaml --dataset.root=... --output_dir=...
+# Train từ đầu vì ckpt40k học ở góc A (camera khác), trọng số backbone không dùng lại được cho góc B.
+# n_action_steps 20 khi train; chấm thử cả 20 và 35 (báo cáo 09/12: n=35 tốt hơn ở ACT bốn vật).
+
+dataset.repo_id: local/zp_cam_state
+dataset.root: /content/work/zp_cam_state
+dataset.video_backend: pyav
+
+policy.type: act
+policy.device: cuda
+policy.push_to_hub: false
+policy.use_amp: true
+policy.chunk_size: 50
+policy.n_action_steps: 20
+policy.optimizer_lr: 0.00003
+
+output_dir: /content/drive/MyDrive/vla/cond_cam_b/train_act
+job_name: act_cond_cam_b
+batch_size: 32
+steps: 60000                                   # ~20 lượt qua 95 nghìn khung (công thức góc B: >= 13 lượt)
+save_freq: 5000
+log_freq: 100
+num_workers: 4

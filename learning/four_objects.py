@@ -89,11 +89,13 @@ def main():
     parser.add_argument("--n-action-steps", type=int, default=None)
     parser.add_argument("--seeds", required=True, help="seed bố cục, vd 8000,8001")
     parser.add_argument("--out", default=None)
+    parser.add_argument("--env-state-source", choices=("true", "cam"), default="true",
+                        help="ACT có environment_state: toạ độ thật của mô phỏng (true) hoặc toạ độ đo từ ảnh rear góc B bằng HSV (cam, quét một lần ở đầu ván)")
     parser.add_argument("--paired-noise", action="store_true", help="dùng cùng chuỗi nhiễu cho bốn lệnh của mỗi bố cục")
     args = parser.parse_args()
     if bool(args.teacher) == bool(args.policy):
         raise SystemExit("chọn đúng một trong --teacher hoặc --policy")
-    policy_fn = None if args.teacher else T.policy_step_fn(args.policy, args.device, args.n_action_steps)
+    policy_fn = None if args.teacher else T.policy_step_fn(args.policy, args.device, args.n_action_steps, args.env_state_source)
     rows, layouts = [], {}
     for s in args.seeds.split(","):
         layouts[s] = layout = layout_for_seed(int(s))
@@ -105,9 +107,11 @@ def main():
                 fn.command = COMMANDS[target]
                 fn.reset(int(s) if args.paired_noise else None)
             row = dict(layout=f"seed{s}", command=target, **run_episode(layout, target, fn))
+            row["scan_failed"] = bool(getattr(fn, "scan_failed", False))
             rows.append(row)
             print(f"bố cục {s} · lệnh {target}: {'ĐẠT' if row['ok'] else 'HỎNG'} | tay chọn {row['chosen']} | vật khác vào bát: {row['wrong_in_bowl']} | {row['steps']} bước", flush=True)
-    print(f"đạt {sum(r['ok'] for r in rows)}/{len(rows)}; chọn đúng vật {sum(bool(r['correct_choice']) for r in rows)}/{len(rows)}")
+    print(f"đạt {sum(r['ok'] for r in rows)}/{len(rows)}; chọn đúng vật {sum(bool(r['correct_choice']) for r in rows)}/{len(rows)}"
+          + (f"; quét camera không ra vật {sum(r['scan_failed'] for r in rows)}" if args.env_state_source == "cam" else ""))
     if args.out:
         Path(args.out).write_text(json.dumps({"layouts": layouts, "rows": rows}, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 

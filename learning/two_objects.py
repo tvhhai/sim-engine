@@ -129,24 +129,46 @@ def teacher_step_fn():
     return step
 
 
-def policy_step_fn(path, device, n_action_steps=None):
-    """Mạng LeRobot (SmolVLA / ACT) làm step_fn; nạp một lần. Đặt `step.command` (câu lệnh chữ) và gọi `step.reset()` trước mỗi lượt."""
+def policy_step_fn(path, device, n_action_steps=None, env_state_source="true"):
+    """Mạng LeRobot (SmolVLA / ACT) làm step_fn; nạp một lần. Đặt `step.command` (câu lệnh chữ) và gọi `step.reset()` trước mỗi lượt.
+
+    env_state_source (chỉ ACT có observation.environment_state):
+      "true": toạ độ thật từ mô phỏng, cập nhật mỗi bước (thí nghiệm 09/12).
+      "cam":  toạ độ đo từ ẢNH rear góc B bằng HSV (`cam_state.py`): quét MỘT lần ở khung đầu của ván rồi giữ nguyên, khớp cách
+              `add_cam_state.py` gắn nhãn cho dataset. Quét không ra vật (bị che / sai hình) thì tay đứng yên, ván tính là hỏng (`step.scan_failed`).
+    """
+    from . import cam_state
     from . import eval_policy as ev
     member = ev.load_policy(path, device, n_action_steps)
     cameras, env_state = ev.camera_spec(member)
+    use_cam = env_state and env_state_source == "cam"
+    if use_cam and "rear" not in cameras:
+        raise SystemExit("env_state_source=cam cần camera rear trong đầu vào của mạng")
 
     def step(env, obs):
         frame = sim_setup.to_frame(env, obs, np.zeros(7), step.command, cameras, env_state)
+        if use_cam:
+            if step.scan is None:                  # quét một lần ở khung đầu, giữ cho cả ván
+                words = step.command.lower().split()
+                color = next(c for c in ("red", "green") if c in words)
+                shape = next(sh for sh in ("box", "ball") if sh in words)
+                step.scan = cam_state.env_state_from_image(frame["observation.images.rear"], color, shape)
+                step.scan_failed = step.scan is None
+            if step.scan is None:
+                return np.zeros(7, dtype=np.float32)
+            frame["observation.environment_state"] = step.scan
         observation = {k: v for k, v in frame.items() if k.startswith("observation.")}
         return sim_setup.to_env_action(ev.act([member], observation, device, step.command).cpu().numpy())
 
     def reset(noise_seed=None):
+        step.scan, step.scan_failed = None, False
         if noise_seed is not None:
             ev.seed_everything(noise_seed)
             ev.install_noise([member], "fixed", noise_seed)
         for part in member:
             part.reset()
     step.reset, step.needs_images, step.command = reset, bool(cameras), ""
+    step.scan, step.scan_failed = None, False
     return step
 
 
