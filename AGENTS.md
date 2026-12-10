@@ -42,11 +42,11 @@ learning/
     dagger.py, merge_datasets.py   # một vòng DAgger (AI lái, thầy sửa), gộp dataset
     eval_policy.py             # chấm trên 774 seed, gộp nhiều checkpoint (trung bình action), ghi replay
     push_dataset.py            # đẩy dataset lên Hugging Face
-    camera_variants.py         # hai góc camera rear (A cũ, B mới), SIM_REAR_CAM=a|b, thư mục riêng theo góc; docs/camera_so_sanh.md
+    camera_variants.py         # hai góc camera rear (A cũ, B mới), SIM_REAR_CAM=a|b, thư mục riêng theo góc; docs/nhat_ky_thi_nghiem.md
     mini_local.ipynb, mini_smolvla.ipynb   # bản thu nhỏ ACT / SmolVLA chạy ở nhà ~5 phút, chú thích từng dòng
     colab/so101_act_colab.ipynb    # chạy thật trên Colab (ghi, train, DAgger, chấm, SmolVLA, đẩy HF)
 ```
-Nhật ký thí nghiệm và kết luận: `docs/so_tay_ai.md`. Luôn chấm đủ 774 seed trước khi kết luận (100 seed lệch ±4 điểm).
+Nhật ký thí nghiệm và kết luận: `docs/nhat_ky_thi_nghiem.md`. Luôn chấm đủ 774 seed trước khi kết luận (100 seed lệch ±4 điểm).
 Chọn checkpoint / mạng lái DAgger trên bộ validation (`eval_policy --seeds val`, seed 2500-2999); 774 seed chỉ dùng chấm cuối.
 Chấm AI một vật (hộp hoặc bóng): chấm nhanh dùng `eval_policy --quick` (300 bước/ván); chấm chính thức tự lái dùng mặc định 400 bước/ván. Ghi giới hạn trong tên file, chỉ so điểm cùng giới hạn, seed và chế độ lái. Mốc 500 dành cho tái lập kết quả cũ bằng `--max-steps 500`; khi điểm ổn định mới xem xét nâng lại cho lần chốt. Quy ước này áp dụng cho chấm, không đổi giới hạn ghi demo, thu DAgger hay chấm bốn vật.
 Chạy song song nhiều phần ghi demo / DAgger: phần k dùng `--seed-start S+k --seed-step K` (dải liền nhau sẽ trùng seed).
