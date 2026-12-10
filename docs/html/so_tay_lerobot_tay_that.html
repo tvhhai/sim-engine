@@ -103,7 +103,12 @@ Windows thấy hai bộ điều khiển USB AMD riêng: một bộ lo cổng USB
   <li>Cả hai camera cắm vào <b>laptop</b> (máy chạy LeRobot), <b>không</b> cắm vào bo servo: bo servo chỉ có đường dây động cơ. Dây camera cổ tay
   chạy dọc tay follower, chừa đủ chùng ở vai / khuỷu.</li>
   <li>Driver: bo servo thường dùng chip CH343 (Windows 11 nhận sẵn thành <code>USB Serial Device (COMx)</code>) hoặc CH340 (Windows Update tự cài
-  khi có mạng; offline cần bộ cài <code>CH341SER.EXE</code> của WCH). Máy hiện <b>chưa có</b> driver CH34x trong kho driver.</li>
+  khi có mạng). Máy chưa có driver CH34x trong kho driver, nên <b>đã tải sẵn</b> hai bộ cài vào <code>D:\vla\drivers</code> (2026-12-10); chỉ chạy khi Device Manager hiện dấu vàng:
+  <ul>
+    <li><code>ch343\CH343SER.EXE</code> (v2.2, cho CH343/CH9102): SHA-256 <code>99f16f9c4cf9c315dc9a17b29021d82d522014ecc053d9ee1c7b38c214dea40b</code></li>
+    <li><code>ch341\CH341SER.EXE</code> (v3.8, cho CH340/CH341): SHA-256 <code>74d12019023390d27739625773005ecccf1bc6c4547e0c46088e86665e519524</code></li>
+    <li>Cả hai đã kiểm chữ ký số: hợp lệ, người ký Nanjing Qinheng Microelectronics (WCH). Tải từ bản sao trên GitHub vì máy chủ WCH quá chậm.</li>
+  </ul></li>
 </ul>
 
 <h2 id="lan-dau">3. Lần đầu trên laptop này</h2>

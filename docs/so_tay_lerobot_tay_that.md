@@ -88,7 +88,12 @@ Cách cắm đề xuất (mỗi camera một cổng riêng của laptop, phần 
 - Cả hai camera cắm vào **laptop** (máy chạy LeRobot), **không** cắm vào bo servo: bo servo chỉ có đường dây động cơ. Dây camera cổ tay
   chạy dọc tay follower, chừa đủ chùng ở khớp vai / khuỷu để không bị kéo khi tay xoay.
 - Driver: bo servo SO-101 thường dùng chip CH343 (Windows 11 nhận sẵn thành `USB Serial Device (COMx)`) hoặc CH340 (Windows Update tự cài
-  khi có mạng; offline thì cần bộ cài `CH341SER.EXE` của WCH). Máy hiện **chưa có** driver CH34x trong kho driver.
+  khi có mạng). Máy chưa có driver CH34x trong kho driver, nên **đã tải sẵn** hai bộ cài vào `D:\vla\drivers` (2026-12-10); chỉ chạy khi Device Manager
+  hiện dấu vàng:
+  - `ch343\CH343SER.EXE` (v2.2, cho CH343/CH9102): SHA-256 `99f16f9c4cf9c315dc9a17b29021d82d522014ecc053d9ee1c7b38c214dea40b`.
+  - `ch341\CH341SER.EXE` (v3.8, cho CH340/CH341): SHA-256 `74d12019023390d27739625773005ecccf1bc6c4547e0c46088e86665e519524`.
+  - Cả hai đã kiểm chữ ký số: hợp lệ, người ký Nanjing Qinheng Microelectronics (WCH). Tải từ bản sao trên GitHub vì máy chủ WCH quá chậm;
+    kiểm lại bằng `Get-AuthenticodeSignature` trước khi chạy.
 
 ## 3. Lần đầu trên laptop này
 
