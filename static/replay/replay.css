@@ -4,7 +4,7 @@
     --table:#e9d9bd; --sel:#fff3c4; --past:#007a7c; --future:#c2410c;
   }
   @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
+    :root:not([data-theme="light"]):not([data-studio-theme="light"]) {
       --bg:#16181b; --card:#1f2328; --ink:#e6e8eb; --muted:#9aa4af; --line:#363c44;
       --box:#ff6b69; --bowl:#6ea0ff; --hand:#e879f9; --goal:#4ade80; --arm:#9ca3af; --warn:#fbbf24; --ok:#4ade80; --bad:#ff7b72;
       --table:#4a4030; --sel:#3d3720; --past:#22e5cf; --future:#ffb020;

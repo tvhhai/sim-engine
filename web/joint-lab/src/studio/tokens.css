@@ -1,0 +1,59 @@
+/* Bộ màu chung của web (Studio + báo cáo HTML trong docs/html/report.css dùng cùng giá trị).
+   Sửa màu ở đây, không viết mã hex rời trong CSS khác. Tối là mặc định; sáng khi Mantine gán data-mantine-color-scheme="light".
+
+   Nhóm          | Biến                     | Dùng cho
+   Nền           | --c-bg, --c-surface      | nền trang, nền panel / thẻ
+                 | --c-sunken, --c-raised   | thanh header / sidebar / đầu bảng; hover
+   Viền, chữ     | --c-line, --c-ink, --c-muted, --c-faint
+   Primary (xanh lá, cùng thang teal của Mantine trong main.tsx)
+                 | --c-primary              | nút, chấm trạng thái, viền nhấn
+                 | --c-primary-ink          | chữ màu primary trên nền thường / nền soft (đủ tương phản)
+                 | --c-primary-soft         | nền mục đang chọn (primary 14% trong suốt)
+                 | --c-primary-hover        | nền hover nhẹ (primary 7%)
+                 | --c-primary-line         | viền mục đang chọn (primary 35%)
+   Trạng thái    | --c-warn, --c-danger, --c-info (+ -soft)
+*/
+:root {
+  --c-bg: #111619;
+  --c-surface: #182026;
+  --c-sunken: #151d22;
+  --c-raised: #202b32;
+  --c-line: #303b43;
+  --c-ink: #e3e9ee;
+  --c-muted: #99a8b4;
+  --c-faint: #7d8e9a;
+  --c-primary: #3dd39c;
+  --c-primary-ink: #7ee4be;
+  --c-primary-soft: rgb(61 211 156 / 14%);
+  --c-primary-hover: rgb(61 211 156 / 7%);
+  --c-primary-line: rgb(61 211 156 / 35%);
+  --c-warn: #dda063;
+  --c-warn-soft: rgb(221 160 99 / 14%);
+  --c-danger: #f07167;
+  --c-danger-soft: rgb(240 113 103 / 14%);
+  --c-info: #7cb4f0;
+  --c-info-soft: rgb(124 180 240 / 14%);
+  --c-overlay: rgb(23 33 41 / 79%);
+}
+html[data-mantine-color-scheme="light"] {
+  --c-bg: #eef2f4;
+  --c-surface: #ffffff;
+  --c-sunken: #f6f8fa;
+  --c-raised: #edf1f3;
+  --c-line: #d5dfe5;
+  --c-ink: #25333e;
+  --c-muted: #61727f;
+  --c-faint: #8796a1;
+  --c-primary: #20956a;
+  --c-primary-ink: #167350;
+  --c-primary-soft: rgb(32 149 106 / 12%);
+  --c-primary-hover: rgb(32 149 106 / 6%);
+  --c-primary-line: rgb(32 149 106 / 32%);
+  --c-warn: #9a5b00;
+  --c-warn-soft: rgb(154 91 0 / 10%);
+  --c-danger: #b42318;
+  --c-danger-soft: rgb(180 35 24 / 9%);
+  --c-info: #1f5fae;
+  --c-info-soft: rgb(31 95 174 / 9%);
+  --c-overlay: rgb(255 255 255 / 85%);
+}

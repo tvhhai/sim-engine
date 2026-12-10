@@ -1,4 +1,4 @@
-"""The Studio "Hướng dẫn" screen serves docs/*.md and docs/image/* only."""
+"""The Studio "Hướng dẫn" screen serves docs/*.md, docs/image/* and the HTML reports in docs/html/*."""
 
 from sim_engine.studio.api import docs_list, handle_docs
 
@@ -58,3 +58,22 @@ def test_train_stats_served_and_wellformed():
             for part in ("near", "far"):
                 v = e[f"{kind}_{part}"]
                 assert v is None or 0 <= v <= data[f"{part}_total"], e
+
+
+def test_reports_with_html_version_are_listed_and_served():
+    kinds = {d["name"]: d["kind"] for d in docs_list()}
+    assert kinds["so_tay_lerobot_tay_that"] == "html" and kinds["guide_vi"] == "md"
+    h = FakeHandler()
+    handle_docs(h, "/studio/docs/html/so_tay_lerobot_tay_that.html")
+    assert h.sent[1] == "text/html" and b"<html" in h.sent[0]
+    h = FakeHandler()
+    handle_docs(h, "/studio/docs/html/../../config.py")
+    assert h.error == 404 and h.sent is None
+
+
+def test_doc_svgs_are_valid_xml():
+    # SVG sai cú pháp (thẻ tự đóng rồi lại có thẻ đóng) thì trình duyệt không vẽ: đã gặp ở guide_vi_1/2.svg
+    import xml.dom.minidom
+    from sim_engine import paths
+    for svg in (paths.DOCS / "image").glob("*.svg"):
+        xml.dom.minidom.parseString(svg.read_bytes())

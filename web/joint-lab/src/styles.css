@@ -1,15 +1,11 @@
 :root {
   font-family: Inter, "Segoe UI", sans-serif;
-  color: #e5eaee;
-  background: #111619;
+  color: var(--c-ink);
+  background: var(--c-bg);
   color-scheme: dark;
   font-synthesis: none;
-  --mantine-color-body: #111619;
-  --mantine-color-dark-6: #1b2329;
-  --mantine-color-dark-7: #151c21;
-  --mantine-color-dark-4: #34414b;
-  --mantine-color-dimmed: #9ba8b2;
 }
+/* Bảng màu dark nằm ở theme (main.tsx, colors.dark); ở đây chỉ giữ nền trước khi React chạy */
 * {
   box-sizing: border-box;
 }
@@ -23,7 +19,7 @@ input {
   touch-action: manipulation;
 }
 a {
-  color: #87d8bf;
+  color: var(--c-primary-ink);
 }
 h1,
 h2 {
@@ -35,27 +31,27 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #2b353c;
+  border-bottom: 1px solid var(--c-line);
   gap: 16px;
-  background: #141a1e;
+  background: var(--c-sunken);
 }
 .brand-icon {
   height: 42px;
   width: 42px;
-  background: #25443c;
-  border: 1px solid #366052;
+  background: var(--c-primary-soft);
+  border: 1px solid var(--c-primary-line);
   border-radius: 12px;
   display: grid;
   place-items: center;
-  color: #8ae1bf;
+  color: var(--c-primary-ink);
 }
 .workspace-bar {
   padding: 16px 28px;
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #273038;
-  background: #141a1e;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-sunken);
 }
 .workspace {
   max-width: 1750px;
@@ -74,13 +70,13 @@ h2 {
   min-width: 0;
 }
 .panel {
-  background: #182026;
-  border-color: #303b43;
+  background: var(--c-surface);
+  border-color: var(--c-line);
   overflow: hidden;
 }
 .panel-heading {
   padding: 15px 18px;
-  border-bottom: 1px solid #303b43;
+  border-bottom: 1px solid var(--c-line);
   min-height: 58px;
 }
 .panel-heading h2 {
@@ -89,7 +85,7 @@ h2 {
 .scene-canvas {
   height: 500px;
   position: relative;
-  background: #151b20;
+  background: var(--c-sunken);
 }
 .scene-canvas canvas {
   touch-action: none;
@@ -100,7 +96,7 @@ h2 {
   left: 18px;
   pointer-events: none;
   font-size: 12px;
-  color: #a1aeb7;
+  color: var(--c-muted);
   display: flex;
   gap: 8px;
   max-width: 75%;
@@ -124,7 +120,7 @@ h2 {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 12px;
-  color: #a0aeb9;
+  color: var(--c-muted);
   padding-top: 12px;
 }
 .map-legend span {
@@ -139,7 +135,7 @@ h2 {
   border-radius: 50%;
 }
 .mint {
-  background: #77d9b2;
+  background: var(--c-primary);
 }
 .color-chip {
   display: inline-block;
@@ -149,13 +145,13 @@ h2 {
 }
 .object-row {
   padding: 12px;
-  border: 1px solid #303c45;
+  border: 1px solid var(--c-line);
   border-radius: 10px;
-  background: #151c21;
+  background: var(--c-sunken);
 }
 .object-row.is-selected {
-  border-color: #4c7e6d;
-  background: #192925;
+  border-color: var(--c-primary-line);
+  background: var(--c-primary-soft);
 }
 .object-row .mantine-InputWrapper-label {
   font-size: 14px;
@@ -184,10 +180,10 @@ h2 {
   gap: 12px;
   text-align: center;
   padding: 32px;
-  color: #a9b5be;
+  color: var(--c-muted);
 }
 .empty-replay svg {
-  color: #7ca08f;
+  color: var(--c-faint);
 }
 .loading-screen {
   display: flex;
@@ -198,7 +194,7 @@ h2 {
   flex-direction: column;
 }
 .loading-screen > svg {
-  color: #8ae1bf;
+  color: var(--c-primary-ink);
 }
 .scene-loading {
   height: 500px;
@@ -206,14 +202,14 @@ h2 {
   place-items: center;
 }
 footer {
-  border-top: 1px solid #303b43;
+  border-top: 1px solid var(--c-line);
   margin: 10px 28px 0;
   padding: 20px 0;
   display: flex;
   align-items: center;
   gap: 20px;
   font-size: 12px;
-  color: #84929d;
+  color: var(--c-faint);
   letter-spacing: 0.08em;
 }
 footer span {
@@ -229,13 +225,13 @@ footer a {
   left: 12px;
   z-index: 1000;
   padding: 12px;
-  background: #25443c;
+  background: var(--c-raised);
 }
 .skip-link:focus {
   top: 10px;
 }
 :focus-visible {
-  outline: 2px solid #87d8bf;
+  outline: 2px solid var(--c-primary);
   outline-offset: 3px;
 }
 .mantine-Drawer-content {

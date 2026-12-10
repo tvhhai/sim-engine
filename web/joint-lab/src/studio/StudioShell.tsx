@@ -13,10 +13,13 @@ import {
   Text,
   Title,
   Tooltip,
+  useComputedColorScheme,
 } from "@mantine/core";
 import {
   CircleHelp,
   FlaskConical,
+  Moon,
+  Sun,
   Layers3,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,6 +29,7 @@ import { useStudio } from "./StudioContext";
 import { ScreenBoundary } from "../components/ScreenBoundary";
 export default function StudioShell() {
   const studio = useStudio();
+  const dark = useComputedColorScheme("dark") === "dark";
   const {
     route,
     settings,
@@ -93,7 +97,7 @@ export default function StudioShell() {
         {!settings.collapsed && (
           <span>
             <strong>Sim Studio</strong>
-            <small>SO-101 WORKSPACE</small>
+            <small>SO-101 · MuJoCo</small>
           </span>
         )}
       </a>
@@ -183,9 +187,22 @@ export default function StudioShell() {
             </Text>
           </Group>
           <Group gap="sm">
-            <Badge color={connected ? "teal" : "orange"} variant="light">
-              {connected ? "Kết nối cục bộ" : "Mất kết nối"}
-            </Badge>
+            {/* Chỉ báo khi mất kết nối; lúc bình thường thanh trạng thái dưới cùng đã ghi "MuJoCo sẵn sàng" */}
+            {!connected && (
+              <Badge color="orange" variant="light">
+                Mất kết nối máy chủ
+              </Badge>
+            )}
+            <Tooltip label={dark ? "Chuyển sang sáng" : "Chuyển sang tối"}>
+              <ActionIcon
+                aria-label={dark ? "Chuyển sang chế độ sáng" : "Chuyển sang chế độ tối"}
+                variant="default"
+                size="lg"
+                onClick={() => setSettings({ ...settings, theme: dark ? "light" : "dark" })}
+              >
+                {dark ? <Sun size={18} /> : <Moon size={18} />}
+              </ActionIcon>
+            </Tooltip>
             <Tooltip label="Hướng dẫn và phím tắt">
               <ActionIcon
                 aria-label="Hướng dẫn và phím tắt"

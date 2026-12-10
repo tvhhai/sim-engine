@@ -1,8 +1,8 @@
 .studio-shell {
   --sidebar-width: 224px;
-  --studio-line: #303b43;
-  --studio-surface: #182026;
-  --studio-muted: #99a8b4;
+  --studio-line: var(--c-line);
+  --studio-surface: var(--c-surface);
+  --studio-muted: var(--c-muted);
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   height: 100dvh;
@@ -15,7 +15,7 @@
 }
 .studio-sidebar {
   border-right: 1px solid var(--studio-line);
-  background: #141c21;
+  background: var(--c-sunken);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -39,8 +39,7 @@
 .studio-brand small {
   display: block;
   color: var(--studio-muted);
-  font-size: 9px;
-  letter-spacing: 1.2px;
+  font-size: 11.5px;
   margin-top: 0;
 }
 .studio-brand .brand-icon {
@@ -51,10 +50,10 @@
 .studio-nav {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 2px;
 }
 .studio-nav a {
-  height: 45px;
+  height: 40px;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -66,13 +65,13 @@
   border: 1px solid transparent;
 }
 .studio-nav a:hover {
-  color: #edf4f1;
-  background: #202b32;
+  color: var(--c-ink);
+  background: var(--c-raised);
 }
 .studio-nav a.active {
-  color: #91e5c3;
-  background: #203c32;
-  border-color: #315347;
+  color: var(--c-primary-ink);
+  background: var(--c-primary-soft);
+  border-color: var(--c-primary-line);
 }
 .studio-nav a svg {
   flex-shrink: 0;
@@ -95,13 +94,13 @@
   padding-top: 5px;
 }
 .offline-dot {
-  background: #dda063;
+  background: var(--c-warn);
 }
 .nav-running {
   height: 6px;
   width: 6px;
   border-radius: 50%;
-  background: #8ee2bc;
+  background: var(--c-primary);
   margin-left: auto;
 }
 .studio-body {
@@ -119,7 +118,7 @@
   gap: 16px;
   align-items: center;
   border-bottom: 1px solid var(--studio-line);
-  background: #151d22;
+  background: var(--c-sunken);
 }
 .studio-content {
   overflow: auto;
@@ -136,7 +135,7 @@
   border-top: 1px solid var(--studio-line);
   font-size: 12px;
   color: var(--studio-muted);
-  background: #151d22;
+  background: var(--c-sunken);
 }
 .studio-toasts {
   position: fixed;
@@ -180,7 +179,7 @@
   text-align: center;
 }
 .screen-empty > svg {
-  color: #799d8a;
+  color: var(--c-faint);
 }
 .lab-workspace {
   max-width: none;
@@ -263,7 +262,7 @@
 .full-replay:fullscreen {
   height: 100vh;
   width: 100vw;
-  background: #182026;
+  background: var(--c-surface);
 }
 .three-replay-wrap {
   overflow: auto;
@@ -311,7 +310,7 @@
   font-weight: 500;
   text-align: left;
   padding: 12px 16px;
-  background: #151d22;
+  background: var(--c-sunken);
 }
 .runs-table td {
   padding-left: 16px;
@@ -348,48 +347,17 @@
 .studio-shell .panel h2 {
   scroll-margin-top: 12px;
 }
+/* Light mode: màu lấy từ tokens.css; ở đây chỉ báo Mantine dùng cùng nền / chữ phụ, và giữ khung trắng */
 html[data-mantine-color-scheme="light"] {
-  color: #25333e;
-  background: #eef2f4;
-  --mantine-color-body: #eef2f4;
-  --mantine-color-dimmed: #637681;
-}
-html[data-mantine-color-scheme="light"] .studio-shell {
-  --studio-line: #d5dfe5;
-  --studio-surface: #fff;
-  --studio-muted: #61727f;
+  color: var(--c-ink);
+  background: var(--c-bg);
+  --mantine-color-body: var(--c-bg);
+  --mantine-color-dimmed: var(--c-muted);
 }
 html[data-mantine-color-scheme="light"] .studio-sidebar,
 html[data-mantine-color-scheme="light"] .studio-header,
 html[data-mantine-color-scheme="light"] .studio-statusbar {
-  background: #fff;
-}
-html[data-mantine-color-scheme="light"] .studio-nav a:hover {
-  background: #edf3f0;
-  color: #234f3f;
-}
-html[data-mantine-color-scheme="light"] .studio-nav a.active {
-  background: #e5f3ec;
-  border-color: #c7e4d7;
-  color: #217457;
-}
-html[data-mantine-color-scheme="light"] .panel {
-  background: #fff;
-  border-color: #d5dfe5;
-}
-html[data-mantine-color-scheme="light"] .panel-heading {
-  border-color: #d5dfe5;
-}
-html[data-mantine-color-scheme="light"] .object-row {
-  background: #f7f9fa;
-  border-color: #d9e1e5;
-}
-html[data-mantine-color-scheme="light"] .object-row.is-selected {
-  background: #edf7f1;
-  border-color: #a9cdb9;
-}
-html[data-mantine-color-scheme="light"] .runs-table th {
-  background: #f6f8fa;
+  background: var(--c-surface);
 }
 @media (max-width: 1250px) {
   .studio-shell {
@@ -558,8 +526,8 @@ html[data-mantine-color-scheme="light"] .runs-table th {
 .base-axis-label {
   white-space: nowrap;
   font: 10px system-ui;
-  color: #e7edf4;
-  background: #172129c9;
+  color: var(--c-ink);
+  background: var(--c-overlay);
   border-radius: 3px;
   padding: 2px 4px;
   pointer-events: none;
@@ -592,26 +560,33 @@ html[data-mantine-color-scheme="light"] .runs-table th {
   top: 88px;
   font-size: 13px;
 }
+/* Mục lục: chữ thường, mục đang đọc có nền primary trong suốt + chữ primary (bộ màu ở tokens.css) */
 .docs-toc a {
   display: block;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border-radius: 6px;
-  color: var(--mantine-color-dimmed);
+  color: var(--c-muted);
   text-decoration: none;
+  line-height: 1.4;
+  transition: color 120ms, background-color 120ms;
+}
+.docs-toc a:not(.toc-sub) {
+  margin-top: 6px;
+  font-weight: 500;
 }
 .docs-toc a:hover,
 .docs-toc a:focus-visible {
-  background: var(--mantine-color-default-hover);
-  color: var(--mantine-color-text);
+  color: var(--c-ink);
+  background: var(--c-primary-hover);
 }
 .docs-toc a.toc-active {
-  background: var(--mantine-color-default-hover);
-  color: var(--mantine-color-text);
+  color: var(--c-primary-ink);
+  background: var(--c-primary-soft);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--mantine-primary-color-filled);
 }
 .docs-toc a.toc-sub {
-  padding-left: 20px;
+  padding-left: 22px;
+  font-size: 12.5px;
 }
 .docs-body {
   grid-column: 1;
@@ -1028,4 +1003,209 @@ html[data-mantine-color-scheme="light"] .xy-view {
   height: auto !important;
   min-height: 0 !important;
   aspect-ratio: 4 / 3;
+}
+/* Khối code trong hướng dẫn: nút copy ở góc phải trên */
+.doc-code {
+  position: relative;
+}
+.doc-code pre {
+  padding-right: 44px;
+}
+.doc-code-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0.7;
+  transition: opacity 120ms;
+}
+.doc-code:hover .doc-code-copy,
+.doc-code-copy:focus-visible {
+  opacity: 1;
+}
+/* Màn "Tay thật": vừa một khung nhìn, không cuộn trang. Ba cột: điều khiển | 3D | góc khớp; cột dài thì cuộn bên trong */
+.real-arm-screen {
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+}
+.real-arm-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 400px) minmax(0, 1fr) minmax(300px, 380px);
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+.real-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+.real-estop {
+  flex-shrink: 0;
+  height: 44px;
+  font-weight: 700;
+}
+.real-scene-panel,
+.real-table-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.real-scene-panel > :last-child {
+  flex: 1;
+  min-height: 0;
+}
+.real-scene-panel .scene-canvas {
+  height: 100%;
+}
+.real-table-panel {
+  overflow: auto;
+}
+.real-joint-table td:not(:first-child),
+.real-joint-table th:not(:first-child) {
+  text-align: right;
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+}
+.real-table-panel .real-tabs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.real-table-panel .real-tabs [role="tabpanel"] {
+  overflow: auto;
+  min-height: 0;
+}
+/* Số đo động cơ: vàng = tải / nhiệt cao, đỏ = động cơ báo lỗi (màu từ tokens.css) */
+.real-joint-table tr.tele-warn td {
+  background: var(--c-warn-soft);
+}
+.real-joint-table tr.tele-danger td {
+  background: var(--c-danger-soft);
+}
+.real-arm-screen .scene-canvas.scene-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 1200px) {
+  .real-arm-screen {
+    height: auto;
+  }
+  .real-arm-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    height: auto;
+  }
+  .real-scene-panel .scene-canvas {
+    height: 460px;
+  }
+}
+@media (max-width: 760px) {
+  .real-arm-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Sơ đồ G6 / biểu đồ G2 trong hướng dẫn */
+.doc-graph {
+  position: relative;
+  margin: 1rem 0 1.25rem;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+}
+.doc-graph-canvas {
+  width: 100%;
+  cursor: grab;
+}
+.doc-graph-canvas:active {
+  cursor: grabbing;
+}
+.doc-graph-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0.55;
+  transition: opacity 120ms;
+}
+.doc-graph:hover .doc-graph-tools,
+.doc-graph-tools:focus-within {
+  opacity: 1;
+}
+.doc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--mantine-color-default-border);
+  font-size: 12.5px;
+  color: var(--mantine-color-dimmed);
+}
+.doc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-legend-item i {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.5px solid;
+}
+.doc-legend-item i.doc-legend-hl {
+  border-width: 2.5px;
+  background: transparent;
+}
+.doc-chart {
+  margin: 1rem 0 1.25rem;
+  padding: 8px 4px 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  height: 320px;
+}
+.g6-tip {
+  max-width: 300px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.g6-tip b {
+  display: block;
+  margin-bottom: 2px;
+}
+.g6-tip-group {
+  opacity: 0.75;
+}
+.doc-svg {
+  margin: 1rem 0;
+  color: var(--mantine-color-text);
+}
+.doc-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.doc-svg-loading {
+  min-height: 200px;
+}
+/* Báo cáo HTML (docs/html) nhúng trong màn Hướng dẫn: chiếm hết phần còn lại của màn, tự cuộn bên trong */
+.docs-report {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 270px);
+  min-height: 480px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--mantine-radius-md);
+  background: var(--studio-surface);
+}
+/* Tooltip của G6 tự đặt font Roboto và màu riêng: theo font / màu của Studio */
+.doc-graph .tooltip {
+  font-family: var(--mantine-font-family) !important;
+  color: var(--mantine-color-text) !important;
+  background: var(--mantine-color-body) !important;
+  border: 1px solid var(--mantine-color-default-border);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 18%) !important;
+  border-radius: 8px !important;
 }
