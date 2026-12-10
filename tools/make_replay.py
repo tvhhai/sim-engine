@@ -346,14 +346,21 @@ class Recorder:
                               for name in ARM_BODIES + [JAW_BODY, "wrist_cam_arm"]}
         return result
 
-    def run(self, seed, options=None, *, continue_scene=False, start_raised=False, has_next_pick=None):
+    def run(self, seed, options=None, *, continue_scene=False, start_raised=False, has_next_pick=None, max_steps=None):
         env, policy = self.env, self.policy
+        limit = max_steps or config.MAX_EPISODE_STEPS
+        env.step_limit = config.MAX_EPISODE_STEPS if max_steps else None   # hạn thường; kéo dài tới max_steps chỉ khi tay đang mang vật (vòng lặp dưới)
         if continue_scene:
             env._step_count = 0
             obs, info = env._get_obs(), env._get_info()
         else:
             obs, info = env.reset(seed=seed, options=options)
         policy.reset()
+        if continue_scene:
+            # Nhiều vật: ở phase 1 IK không kẹp góc khớp nên cho khớp 1 đích -143°, -242° (vượt ±110°) khi vật ở phía đối diện sau vai; tay kẹt ở
+            # -110° và không tới được. Kẹp IK trong giới hạn khớp ở phase 1 (cảnh một vật giữ nguyên: bật cho mọi phase từng làm mất 3-4/200 seed).
+            inner = getattr(policy, "v1", policy)   # policy mặc định là lớp bọc: cách gắp thật nằm ở v1, tạo lại mỗi lần reset()
+            inner.IK_LIMIT_PHASES = (1, *inner.IK_LIMIT_PHASES)
         if start_raised:
             policy.start_from_raised_pose()
         self.target = None
@@ -366,7 +373,9 @@ class Recorder:
                     "success": False, "steps": 0, "frames": frames, "blocked_reason": blocked}
         ps = 0
         ready_for_next = False
-        for step in range(1, config.MAX_EPISODE_STEPS + 1):
+        for step in range(1, limit + 1):
+            if max_steps and env._grasped and step >= config.MAX_EPISODE_STEPS - 60:
+                env.step_limit = max_steps   # đang mang vật mà sắp hết 500 bước: cho thêm thời gian để thả (vật xa trục vai cần quay ~185°)
             # Vật có thể tự lọt xuống lòng bát lúc tay đang tiếp cận lại. Rút tay bằng đường thả thông thường.
             if continue_scene and info["success"] and 1 <= policy._phase <= 4:
                 retract = getattr(policy, "retract_from_completed_pick", None)
@@ -383,8 +392,8 @@ class Recorder:
             frames.append(self.frame(step, before, after, ps, info, action[5]))
             if after != before:
                 ps = 0
-            if before == 9 and after == 10 and info["success"] and has_next_pick is not None and has_next_pick():
-                # Đã thả vật và rút tay. Giữ tư thế này để đổi mục tiêu.
+            if before == 9 and after == 10 and not env._grasped and has_next_pick is not None and has_next_pick():
+                # Đã thả vật và rút tay (kể cả khi vật nằm chưa đạt, vd chồng lên vật khác: lượt sau sẽ thử lại). Giữ tư thế này để đổi mục tiêu.
                 ready_for_next = True
                 break
             if terminated or truncated or after > 10:

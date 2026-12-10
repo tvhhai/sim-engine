@@ -25,7 +25,8 @@ export type Pose = {
   wx: number;
   wy: number;
 };
-export type Bowl = { color: string; radius: number; height: number }; // radius: tới tâm tường (m), height: chiều cao tường (m)
+// Bát tròn: radius tới tâm tường (m). Hộp chữ nhật (shape "box"): length (theo X) và width (theo Y) là kích thước ngoài (m). height: chiều cao tường (m).
+export type Bowl = { color: string; radius: number; height: number; shape?: "round" | "box"; length?: number; width?: number };
 export type Scene = { pose: Pose; objects: Item[]; target_id: string; target_ids?: string[]; bowl: Bowl };
 export type Region = {
   pan: [number, number];

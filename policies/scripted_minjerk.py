@@ -467,14 +467,25 @@ class ScriptedPolicyHybridMinJerk(ScriptedPolicyHybrid):
         self.switched = False
 
     def reset(self):
-        if self._plan_box:
-            self._reset_profile(*self._choose_profile((*self.BOX_GRASPS, "v1", "v2")))
+        """Chọn cách gắp rồi đặt lại policy. self.chosen = (profile, timing) của cách đã chọn (None nếu không có lượt thử).
+
+        env.grasp_override (do tools/search_grasps.py và `record_dataset --grasp-table` đặt, xem decode_grasp) bỏ qua lượt thử vật lý và
+        chạy đúng cách gắp đã tìm sẵn. Mặc định không đặt, nên mọi đường chạy khác (chấm 774 seed, Studio, DAgger) giữ nguyên."""
+        override = getattr(self.env, "grasp_override", None)
+        if override is not None and (self._plan_box or self._plan_sphere):
+            self.chosen = decode_grasp(override)
+            self._reset_profile(*self.chosen)
+        elif self._plan_box:
+            self.chosen = self._choose_profile((*self.BOX_GRASPS, "v1", "v2"))
+            self._reset_profile(*self.chosen)
         elif self._plan_sphere:
             adr = self.env._box_dof_adr
             speed = np.linalg.norm(self.env.data.qvel[adr:adr + 2])
             intercepts = self.SPHERE_INTERCEPTS if speed >= self.SPHERE_INTERCEPT_SPEED else ()
-            self._reset_profile(*self._choose_profile((*intercepts, *self.SPHERE_PROFILES)))
+            self.chosen = self._choose_profile((*intercepts, *self.SPHERE_PROFILES))
+            self._reset_profile(*self.chosen)
         else:
+            self.chosen = None
             super().reset()
 
     def _reset_profile(self, profile, timing=None):
@@ -676,6 +687,30 @@ class _FinalTiming(NamedTuple):
     lower: float = 0.
     place_threshold: float | None = None
     short_arc: bool = False
+
+
+def _tuplify(value):
+    return tuple(_tuplify(v) for v in value) if isinstance(value, (list, tuple)) else value
+
+
+def encode_grasp(profile, timing):
+    """(profile, timing) của một cách gắp -> dict JSON (để ghi vào bảng cách gắp tìm bởi tools/search_grasps.py)."""
+    if isinstance(timing, _FinalTiming):
+        timing = {"final": {k: (list(v) if isinstance(v, tuple) else v) for k, v in timing._asdict().items()}}
+    elif isinstance(timing, tuple):
+        timing = list(timing)
+    return {"profile": list(profile) if isinstance(profile, tuple) else profile, "timing": timing}
+
+
+def decode_grasp(data):
+    """Ngược của encode_grasp: dict JSON -> (profile, timing) dùng được ở _reset_profile."""
+    profile, timing = data["profile"], data["timing"]
+    if isinstance(timing, dict):
+        fields = {k: _tuplify(v) for k, v in timing["final"].items()}
+        timing = _FinalTiming(**fields)
+    elif isinstance(timing, list):
+        timing = tuple(timing)
+    return _tuplify(profile), timing
 
 
 class ScriptedPolicyFinal(ScriptedPolicyHybridMinJerk):

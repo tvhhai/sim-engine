@@ -13,7 +13,7 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Item, Region, Scene } from "../types";
-import { fitsBowl, maxObjectSize, NEW_OBJECT_SIZE } from "../studio/scene";
+import { bowlFixHint, bowlNoun, fitsBowl, maxObjectSize, NEW_OBJECT_SIZE } from "../studio/scene";
 import { reachable } from "../workspace";
 import { Panel } from "./Panel";
 // Màu chọn nhanh cho vật mới: đỏ, xanh, vàng (vật mới lần lượt lấy màu kế tiếp)
@@ -133,7 +133,7 @@ export function ObjectPanel({
       return false;
     const objects = scene.objects.map((obj) => obj.id === id ? { ...obj, ...patch } : obj);
     if (patch.size !== undefined && !fitsBowl(objects, scene.bowl)) {
-      setSizeError("Bát chưa đủ chỗ cho cỡ vật này.");
+      setSizeError(`${bowlNoun(scene.bowl)} chưa đủ chỗ cho cỡ vật này.`);
       return false;
     }
     setSizeError("");
@@ -188,7 +188,7 @@ export function ObjectPanel({
         </Button>
         <Text size="xs" c="dimmed">
           {!withinCount ? "Tối đa 5 vật trong cảnh." : newSize === undefined
-            ? "Bát chưa đủ chỗ. Thử giảm số vật hoặc tăng bán kính bát."
+            ? `${bowlNoun(scene.bowl)} chưa đủ chỗ để thêm vật. ${bowlFixHint(scene.bowl)}`
             : `Cỡ vật khi thêm: ${Number((newSize * 100).toFixed(2))} cm.`}
         </Text>
         <Group justify="space-between">

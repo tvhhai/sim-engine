@@ -26,7 +26,7 @@ import { constrainBowl } from "../workspace";
 import { DEFAULT_SETTINGS, parseSettings } from "./settings";
 import type { Settings } from "./settings";
 import { navigate, useRoute } from "./router";
-import { clampSize, fitsBowl, NEW_OBJECT_SIZE, parseBowl, parseScene, request } from "./scene";
+import { bowlFixHint, bowlNoun, clampSize, fitsBowl, NEW_OBJECT_SIZE, parseBowl, parseScene, request } from "./scene";
 const DEFAULT_POSE: Pose = {
   pan: 0,
   lift: 0,
@@ -341,7 +341,7 @@ function useStudioController() {
       return;
     }
     if (targetIds.length > 1 && !fitsBowl(candidate.objects.filter((item) => targetIds.includes(item.id)), candidate.bowl)) {
-      setError("Bát chưa đủ chỗ cho các vật đã chọn. Hãy tăng bán kính bát hoặc chọn ít vật hơn.");
+      setError(`${bowlNoun(candidate.bowl)} chưa đủ chỗ cho các vật đã chọn. ${bowlFixHint(candidate.bowl)}`);
       return;
     }
     setSubmitting(true);

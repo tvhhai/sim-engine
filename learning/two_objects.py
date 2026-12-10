@@ -89,7 +89,7 @@ def in_bowl(env):
     """{id vật: có nằm trong bát không}, cùng tiêu chí ngang + cao như env._get_info (bỏ điều kiện thả / nằm yên, xét ở cuối ván)."""
     bowl = env.data.xpos[env._bowl_body]
     rim = bowl[2] + env.bowl_height
-    return {i: bool(np.linalg.norm(p[:2] - bowl[:2]) < env.bowl_inner and bowl[2] < p[2] < rim - config.BOX_IN_BOWL_MARGIN)
+    return {i: bool(env.in_bowl_xy(p) and bowl[2] < p[2] < rim - config.BOX_IN_BOWL_MARGIN)
             for i, p in positions(env).items()}
 
 

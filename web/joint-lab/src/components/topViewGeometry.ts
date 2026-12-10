@@ -1,6 +1,6 @@
 import type { BowlGeom, Item, Model, Scene, Snapshot, Vec3 } from "../types";
 import type { PickZones } from "../zones";
-import { bowlGeoms } from "../studio/scene";
+import { bowlFootprintRadius, bowlGeoms } from "../studio/scene";
 
 export type Point2 = [number, number];
 export type XYPath = { points: Vec3[]; color: string; width: number; opacity?: number; dash?: string; dots?: boolean };
@@ -96,7 +96,7 @@ export function labTopView(scene: Scene, snapshot: Snapshot | null, model: Model
     zones,
     objects: scene.objects,
     targetId: scene.target_id,
-    bowl: { pos, color: scene.bowl.color, radius: scene.bowl.radius, geoms: bowlGeoms(scene.bowl).map((g) => ({ ...g, pos: g.pos.map((v, k) => v + pos[k]) as Vec3 })) },
+    bowl: { pos, color: scene.bowl.color, radius: bowlFootprintRadius(scene.bowl), geoms: bowlGeoms(scene.bowl).map((g) => ({ ...g, pos: g.pos.map((v, k) => v + pos[k]) as Vec3 })) },
     ee: snapshot?.ee,
     arm: { joints, hulls, colors: joints.map(() => "var(--arm)") },
   };

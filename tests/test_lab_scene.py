@@ -225,3 +225,58 @@ class ObjectAndBowlConfigTests(unittest.TestCase):
             check_bowl_fits([{"size": .04}], normalize_bowl({"radius": .03}))
         check_bowl_fits([{"size": .04}], normalize_bowl({"radius": .033}))
         self.assertEqual(normalize_bowl(None)["radius"], .045)
+
+
+def test_tray_bowl_normalizes_and_checks_fit():
+    import pytest
+    from sim_engine.studio.scene import bowl_inner_half, check_bowl_capacity, check_bowl_fits, normalize_bowl
+    tray = normalize_bowl({"shape": "box"})
+    assert (tray["length"], tray["width"], tray["height"]) == (0.12, 0.10, 0.06)
+    hx, hy = bowl_inner_half(tray)
+    assert abs(hx - 0.057) < 1e-9 and abs(hy - 0.047) < 1e-9      # lòng hộp = ngoài trừ tường 3 mm mỗi phía
+    check_bowl_fits([{"size": .05}], tray)
+    with pytest.raises(ValueError):
+        check_bowl_fits([{"size": .05}], normalize_bowl({"shape": "box", "width": .06}))
+    with pytest.raises(ValueError):
+        normalize_bowl({"shape": "box", "length": .5})
+    check_bowl_capacity([{"size": .04}, {"size": .04}], tray)
+    check_bowl_capacity([{"size": .04}] * 4, tray)                 # 2 x 2 vật 4 cm vừa lòng 11,4 x 9,4 cm
+    with pytest.raises(ValueError, match="Hộp chưa đủ chỗ"):
+        check_bowl_capacity([{"size": .04}] * 5, tray)
+
+
+def test_tray_env_scores_by_rectangle():
+    import numpy as np
+    from sim_engine.env import SO101PickPlaceEnv
+    obj = {"id": "target", "type": "box", "x": 0.1, "y": 0.1, "yaw": 0, "size": .04, "color": "#e5484d"}
+    env = SO101PickPlaceEnv(render_images=False, lab_objects=[obj], lab_bowl={"shape": "box"})
+    env.reset(seed=0, options={"bowl_xy": [-0.15, 0.0]})
+    c = env.get_bowl_pos()[:2]
+    assert env.in_bowl_xy(c + [0.05, 0.0]) and not env.in_bowl_xy(c + [0.06, 0.0])       # nửa dài 5,7 cm
+    assert env.in_bowl_xy(c + [0.0, 0.04]) and not env.in_bowl_xy(c + [0.0, 0.048])      # nửa rộng 4,7 cm
+    assert env.bowl_height == 0.06
+
+
+def test_drop_slots_spread_objects_inside_tray():
+    from sim_engine.studio.scene import bowl_inner_half, drop_slots, normalize_bowl
+    tray = normalize_bowl({"shape": "box"})
+    assert drop_slots(tray, [.04]) == [(0.0, 0.0, .04)]                          # một vật: thả vào tâm như cũ
+    slots = drop_slots(tray, [.04] * 4)
+    hx, hy = bowl_inner_half(tray)
+    assert len(slots) == 4
+    for x, y, s in slots:
+        assert abs(x) + s / 2 <= hx + 1e-9 and abs(y) + s / 2 <= hy + 1e-9       # nằm trong lòng hộp
+    for i, (x1, y1, s1) in enumerate(slots):
+        for x2, y2, s2 in slots[i + 1:]:
+            assert abs(x1 - x2) >= (s1 + s2) / 2 - 1e-9 or abs(y1 - y2) >= (s1 + s2) / 2 - 1e-9   # không ô nào chồng ô khác
+
+
+def test_run_all_places_four_objects_without_stacking():
+    from sim_engine.env import SO101PickPlaceEnv
+    from sim_engine.studio import runner
+    objs = [{"id": f"o{i}", "type": "box", "x": x, "y": y, "yaw": 0, "size": .04, "color": "#e5484d"}
+            for i, (x, y) in enumerate([(0.1, 0.1), (0.2, 0.05), (-0.05, 0.2), (0.15, -0.1)])]
+    env = SO101PickPlaceEnv(render_images=False, end_on_success=False, lab_objects=objs, target_id="o0", lab_bowl={"shape": "box"})
+    ep = runner.run_all(env, {"box_xy": [0.1, 0.1], "bowl_xy": [-0.21, -0.15], "box_yaw": 0.0}, None)
+    assert [p["status"] for p in ep["placements"]] == ["placed"] * 4
+    assert max(o["pos"][2] for o in ep["frames"][-1]["objects"]) < 0.45        # không vật nào nằm chồng lên vật khác

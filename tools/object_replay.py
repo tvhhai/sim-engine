@@ -34,10 +34,11 @@ def _seed_scene(seed):
     return xy, bowl
 
 
-def _make_env(xy, kind, size):
+def _make_env(xy, kind, size, bowl=None):
+    """bowl=None: bát tròn mặc định; {"shape": "box"}: hộp chữ nhật xám (cấu hình lab_bowl của Lab)."""
     from ..env import SO101PickPlaceEnv
     obj = {"id": "target", "type": kind, "x": xy[0], "y": xy[1], "yaw": 0, "size": size, "color": "#e5484d"}
-    return SO101PickPlaceEnv(render_images=False, end_on_success=False, lab_objects=[obj])
+    return SO101PickPlaceEnv(render_images=False, end_on_success=False, lab_objects=[obj], lab_bowl=bowl)
 
 
 def sweep_seed(args):

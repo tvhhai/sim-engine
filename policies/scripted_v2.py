@@ -514,7 +514,7 @@ class ScriptedPolicyV2(BasePolicy):
         elif ph == 6:
             self._grip_target = -1.0
             if not self._entered:
-                bowl = self.env.get_bowl_pos()
+                bowl = self.env.get_drop_pos()      # tâm bát + ô thả riêng (một vật: đúng tâm)
                 off = np.clip((box - ee)[:2], -0.04, 0.04)
                 tgt = np.array([bowl[0] - off[0], bowl[1] - off[1], self._carry_z])
                 self._place_xy = tgt[:2].copy()
@@ -611,7 +611,7 @@ class ScriptedPolicyV2(BasePolicy):
         if self._still < self.SETTLE_STILL_STEPS and self._settle_wait < self.SETTLE_WAIT_MAX:
             self._settle_wait += 1
             return
-        in_bowl = np.linalg.norm(box[:2] - self.env.get_bowl_pos()[:2]) < self.env.bowl_inner
+        in_bowl = self.env.in_bowl_xy(box)
         on_table = box[2] < config.BOX_DEFAULT_POS[2] + 0.015
         if not in_bowl and on_table and self._regrasps < self.MAX_REGRASPS:
             self._regrasps += 1

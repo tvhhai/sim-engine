@@ -179,7 +179,8 @@ class StudioStore:
                        for suffix in ("", "-history", "-pilot5", "-ppo-review")}
             # Chỉ hiện bộ cuối trong danh sách thầy. Link replay cũ vẫn đọc được.
             extra = [item for item in extra if item[0] not in history and item[0] != "file:box4-final"]
-        extra.sort(key=lambda item: not item[0].endswith("4-final"))
+        order = ("file:sphere4-final", "file:box4-tray-final", "file:sphere4-tray-final")   # bát tròn (baseline = hộp) rồi hộp xám
+        extra.sort(key=lambda item: order.index(item[0]) if item[0] in order else len(order))
         for ident, title in (("lab", "Lab · lần chạy mới nhất"), ("baseline", None if final else "Bộ replay hiện tại"), *extra):
             try:
                 payload = self.payload(ident)

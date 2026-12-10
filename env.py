@@ -53,14 +53,20 @@ class SO101PickPlaceEnv(gym.Env):
         self.lab_objects = []
         # Bát: bán kính lòng và chiều cao tường dùng để chấm "hộp trong bát" (mặc định lấy từ config; Lab có thể đổi cỡ và màu bát)
         self.bowl_inner, self.bowl_height, self.bowl_color = config.BOWL_INNER_RADIUS, config.BOWL_HEIGHT, "#3366d9"
+        self.bowl_shape, self.bowl_half = "round", (config.BOWL_INNER_RADIUS, config.BOWL_INNER_RADIUS)   # hộp chữ nhật: nửa dài/rộng lòng hộp (x, y)
+        self.bowl_cfg = None
+        self.drop_offset = np.zeros(2)   # ô thả riêng của vật đang gắp so với tâm bát (m). 0 = thả vào tâm (một vật); chế độ gắp nhiều vật đặt theo từng ô
         self.target_type, self.target_size = "box", 2 * config.BOX_HALF     # vật cần gắp: "box" (cạnh) hoặc "sphere" (đường kính)
         if lab_objects is not None:
-            from .studio.scene import BOWL_WALL, check_bowl_fits, normalize_bowl, normalize_objects, scene_model
+            from .studio.scene import bowl_inner_half, bowl_shape, check_bowl_fits, normalize_bowl, normalize_objects, scene_model
             self.lab_objects = normalize_objects(lab_objects, target_id)
             bowl = normalize_bowl(lab_bowl)
             check_bowl_fits(self.lab_objects, bowl)
             self.model = scene_model(self.lab_objects, bowl)
-            self.bowl_inner, self.bowl_height, self.bowl_color = bowl["radius"] - BOWL_WALL, bowl["height"], bowl["color"]
+            self.bowl_cfg = bowl                     # cấu hình bát đã chuẩn hoá (chế độ nhiều vật chia ô thả theo nó)
+            self.bowl_shape, self.bowl_half = bowl_shape(bowl), bowl_inner_half(bowl)
+            # bowl_inner: bát tròn = bán kính lòng; hộp chữ nhật = bán kính nội tiếp (nửa cạnh ngắn), dùng cho công cụ chỉ cần một số
+            self.bowl_inner, self.bowl_height, self.bowl_color = min(self.bowl_half), bowl["height"], bowl["color"]
             target = next(o for o in self.lab_objects if o["body"] == "box")
             self.target_type, self.target_size = target["type"], target["size"]
         else:
@@ -137,6 +143,7 @@ class SO101PickPlaceEnv(gym.Env):
         self.observation_space = spaces.Dict(obs_spaces)
 
         self._step_count = 0
+        self.step_limit = None      # None: config.MAX_EPISODE_STEPS; Lab nhiều vật nâng lên cho mỗi lượt (studio/runner.py)
         self._viewer = None
 
     # ------------------------------------------------------------------
@@ -275,7 +282,7 @@ class SO101PickPlaceEnv(gym.Env):
 
         reward = self._compute_reward(info)
         terminated = bool(info["success"]) and self.end_on_success
-        truncated = self._step_count >= config.MAX_EPISODE_STEPS
+        truncated = self._step_count >= (self.step_limit or config.MAX_EPISODE_STEPS)
 
         return obs, reward, terminated, truncated, info
 
@@ -399,10 +406,9 @@ class SO101PickPlaceEnv(gym.Env):
         bowl_pos = self.data.xpos[self._bowl_body].copy()
         ee_pos = self.data.site_xpos[self._ee_site].copy()
 
-        horizontal_dist = np.linalg.norm(box_pos[:2] - bowl_pos[:2])
         rim_z = bowl_pos[2] + self.bowl_height
         box_speed = float(np.linalg.norm(self.data.qvel[self._box_dof_adr:self._box_dof_adr + 3]))
-        in_xy = horizontal_dist < self.bowl_inner
+        in_xy = self.in_bowl_xy(box_pos)
         in_z = bowl_pos[2] < box_pos[2] < rim_z - config.BOX_IN_BOWL_MARGIN
         released = not self._grasped
         settled = box_speed < config.SETTLED_SPEED
@@ -422,6 +428,13 @@ class SO101PickPlaceEnv(gym.Env):
             "ee_to_box_dist": float(np.linalg.norm(ee_pos - box_pos)),
             "box_to_bowl_dist": float(np.linalg.norm(box_pos[:2] - bowl_pos[:2])),
         }
+
+    def in_bowl_xy(self, xy):
+        """Điểm (x, y) nằm trong lòng bát theo chiều ngang: bát tròn là khoảng cách < bán kính lòng, hộp chữ nhật là |dx| < nửa dài và |dy| < nửa rộng."""
+        d = np.asarray(xy[:2], dtype=float) - self.data.xpos[self._bowl_body][:2]
+        if self.bowl_shape == "box":
+            return bool(abs(d[0]) < self.bowl_half[0] and abs(d[1]) < self.bowl_half[1])
+        return bool(np.linalg.norm(d) < self.bowl_inner)
 
     def _compute_reward(self, info):
         """Phần thưởng (reward) mỗi bước, dùng cho RL. Imitation learning không cần tới.
@@ -466,6 +479,12 @@ class SO101PickPlaceEnv(gym.Env):
     def get_bowl_pos(self):
         """Vị trí bát trong hệ tọa độ world."""
         return self.data.xpos[self._bowl_body].copy()
+
+    def get_drop_pos(self):
+        """Điểm policy nhắm khi thả: tâm bát cộng ô thả của vật đang gắp (drop_offset, mặc định 0 nên một vật vẫn thả vào tâm)."""
+        pos = self.data.xpos[self._bowl_body].copy()
+        pos[:2] += self.drop_offset
+        return pos
 
     @property
     def arm_joint_ids(self):

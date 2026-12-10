@@ -7,67 +7,108 @@ from pathlib import Path
 import threading
 import time
 
+import numpy as np
+
 from .. import paths
 from ..env import SO101PickPlaceEnv
 from .. import config
 from ..policies import default_policy
 from ..tools.make_replay import Recorder, bowl_geom_list, write_replay
-from .scene import check_bowl_capacity, check_bowl_fits, in_workspace, normalize_bowl, normalize_objects
+from .scene import check_bowl_capacity, check_bowl_fits, drop_slots, in_workspace, normalize_bowl, normalize_objects
 from .store import StudioStore
 
 LAB_SEED = 2147483647
 
 
+# Nhiều vật: mỗi lượt có thêm bước vì vật ở rìa vùng với tới (sau trục vai, ~103°) cần nhiều bước mang ngang gần 185° sang bát; 500 bước
+# của cảnh một vật làm lượt gắp được bóng xa nhất hết giờ khi tay còn cách đích 20° (Lab 4 vật, lượt 7: bước 1987-2486).
+MULTI_ATTEMPT_STEPS = 800
+MAX_MISSES = 2   # vật hỏng 2 lượt mà tay chưa lần nào giữ được (rìa vùng với tới: IK lệch ~0,5 m) thì thôi, khỏi phí thêm lượt
+MAX_TRIES = 3   # mỗi vật được thử tối đa 3 lần (lần đầu + 2 lần dọn lại khi bị chồng, trượt hoặc bị đẩy ra)
+
+
 def run_all(env, options, target_ids=None):
-    """Chạy từng vật trên một mô phỏng liên tục và chấm lại mọi vật ở khung cuối."""
+    """Chạy lần lượt các vật trên một mô phỏng liên tục, mỗi vật thả vào ô riêng, và chấm lại mọi vật ở khung cuối.
+
+    - Ô thả: lòng bát / hộp chia sẵn một ô cho mỗi vật (drop_slots), vật nào cũng thả vào ô còn trống xa trục tay nhất, nên vật sau
+      không rơi đè lên vật trước. Một vật thì ô là tâm bát như trước.
+    - Dọn bàn: sau mỗi lượt quét lại MỌI vật đã chọn; vật nào chưa nằm yên trong bát mà còn với tới được (chưa thử, bị chồng, trượt hoặc
+      bị đẩy ra sau khi đã vào) thì được xếp lượt tiếp, tối đa MAX_TRIES lần mỗi vật. Chưa thử đi trước, rồi tới vật gần tay nhất.
+    - Tay không về nghỉ giữa các lượt nếu còn vật để gắp (Recorder.run, has_next_pick)."""
     env.reset(seed=LAB_SEED, options=options)
     objects = [obj for obj in env.lab_objects if target_ids is None or obj["id"] in target_ids]
-    pending = list(objects)
     frames, outcomes = [], {}
+    tries = {obj["id"]: 0 for obj in objects}
+    misses = {obj["id"]: 0 for obj in objects}   # số lượt hỏng mà chưa lần nào giữ được vật
     attempts = 0
     start_raised = False
+    pan = config.PICK_PAN_XY
+    bowl_xy = env.get_bowl_pos()[:2]
+    slots = drop_slots(env.bowl_cfg, [obj["size"] for obj in objects]) if env.bowl_cfg else []
+    slot_of = {}     # id vật -> ô (dx, dy, cỡ) đã giữ chỗ cho vật đó
 
-    def reachable_targets():
+    def candidates():
         hand = env.get_ee_pos()
-        reachable = []
-        for obj in pending:
+        found = []
+        for obj in objects:
+            ident = obj["id"]
+            if tries[ident] >= MAX_TRIES:
+                continue
             env.select_lab_target(obj)
             info = env._get_info()
             if info["success"]:
-                outcomes[obj["id"]] = "placed"
-            elif in_workspace(info["box_pos"][:2]):
-                reachable.append((math.dist(hand, info["box_pos"]), obj))
-        return reachable
+                continue
+            if in_workspace(info["box_pos"][:2]):
+                found.append((tries[ident], math.dist(hand, info["box_pos"]), obj))
+        return found
 
-    while pending:
-        reachable = reachable_targets()
-        pending = [obj for obj in pending if obj["id"] not in outcomes]
-        if not reachable:
-            outcomes.update((obj["id"], "unreachable") for obj in pending)
-            break
-        _, obj = min(reachable, key=lambda candidate: candidate[0])
-        pending.remove(obj)
-        ident = obj["id"]
-        env.select_lab_target(obj)
-        attempts += 1
+    def reserve_slot(obj):
+        """Ô của vật này: giữ nguyên nếu đã có, không thì ô trống đủ lớn xa trục tay nhất (vật sau không đè vật trước)."""
+        if obj["id"] in slot_of or not slots:
+            return slot_of.get(obj["id"], (0.0, 0.0, obj["size"]))
+        taken = set(slot_of.values())
+        free = [slot for slot in slots if slot not in taken and slot[2] >= obj["size"] - 1e-9] or [slot for slot in slots if slot not in taken]
+        slot_of[obj["id"]] = max(free, key=lambda s: math.dist((bowl_xy[0] + s[0], bowl_xy[1] + s[1]), pan)) if free else (0.0, 0.0, obj["size"])
+        return slot_of[obj["id"]]
 
-        def has_next_pick():
-            try:
-                return bool(reachable_targets())
-            finally:
-                env.select_lab_target(obj)
+    try:
+        while True:
+            found = candidates()
+            if not found:
+                break
+            _, _, obj = min(found, key=lambda candidate: candidate[:2])
+            ident = obj["id"]
+            env.select_lab_target(obj)
+            tries[ident] += 1
+            attempts += 1
+            dx, dy, _ = reserve_slot(obj)
+            env.drop_offset = np.array([dx, dy])
 
-        attempt = Recorder(env, default_policy(env)).run(
-            LAB_SEED, continue_scene=True, start_raised=start_raised, has_next_pick=has_next_pick,
-        )
-        start_raised = attempt["ready_for_next"]
-        offset = len(frames) - 1 if frames else 0
-        for frame in attempt["frames"][1 if frames else 0:]:
-            frames.append(dict(frame, t=offset + frame["t"], target_id=ident, target_index=attempts))
-        outcomes[ident] = "placed" if attempt["success"] else "failed"
-        if env._grasped:
-            # Dừng để lượt kế tiếp không mở hàm khi tay còn giữ vật của lượt trước.
-            break
+            def has_next_pick():
+                try:
+                    return bool(candidates())
+                finally:
+                    env.select_lab_target(obj)
+
+            attempt = Recorder(env, default_policy(env)).run(
+                LAB_SEED, continue_scene=True, start_raised=start_raised, has_next_pick=has_next_pick,
+                max_steps=MULTI_ATTEMPT_STEPS,
+            )
+            start_raised = attempt["ready_for_next"]
+            offset = len(frames) - 1 if frames else 0
+            for frame in attempt["frames"][1 if frames else 0:]:
+                frames.append(dict(frame, t=offset + frame["t"], target_id=ident, target_index=attempts))
+            outcomes[ident] = "placed" if attempt["success"] else "failed"
+            if not attempt["success"] and not any(frame["gr"] for frame in attempt["frames"]):
+                misses[ident] += 1
+                if misses[ident] >= MAX_MISSES:
+                    tries[ident] = MAX_TRIES
+            if env._grasped:
+                # Dừng để lượt kế tiếp không mở hàm khi tay còn giữ vật của lượt trước.
+                break
+    finally:
+        env.drop_offset = np.zeros(2)
+    outcomes.update((ident, "unreachable") for ident, n in tries.items() if n == 0)
     placements = []
     for obj in objects:
         env.select_lab_target(obj)

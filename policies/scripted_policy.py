@@ -419,7 +419,7 @@ class ScriptedPolicy(BasePolicy):
             self._handoff_q = None
 
         box_pos = self.env.get_box_pos()
-        bowl_pos = self.env.get_bowl_pos()
+        bowl_pos = self.env.get_drop_pos()      # tâm bát + ô thả riêng của vật (chế độ nhiều vật); một vật thì đúng tâm bát
         ee_pos = self.env.get_ee_pos()
 
         # Tầm gắp trên bàn chỉ áp dụng cho hộp chưa được giữ.
@@ -898,7 +898,7 @@ class ScriptedPolicy(BasePolicy):
             return
         # "trong bát" chỉ xét theo chiều ngang: hộp nằm trong lòng bát nhưng còn hơi nghiêng/gác lên thành (z cao hơn vài mm)
         # sẽ tự nằm xuống, KHÔNG được coi là rơi ra ngoài (đo thấy gây gắp lại sai ở một số seed)
-        in_bowl = np.linalg.norm(box_pos[:2] - bowl_pos[:2]) < self.env.bowl_inner
+        in_bowl = self.env.in_bowl_xy(box_pos)
         pan = self.data.xpos[mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "shoulder")]
         r = float(np.linalg.norm(box_pos[:2] - pan[:2]))
         on_table = box_pos[2] < config.BOX_DEFAULT_POS[2] + 0.015      # nằm trên bàn, không gác trên miệng bát

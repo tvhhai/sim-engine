@@ -32,7 +32,7 @@ import { labTopView } from "../components/topViewGeometry";
 import { SceneView } from "../components/LazySceneView";
 import { ObjectPanel } from "../components/ObjectPanel";
 import { useStudio } from "../studio/StudioContext";
-import { DEFAULT_SIZE, bowlGeoms, downloadJson, minBowlRadius, parseScene } from "../studio/scene";
+import { DEFAULT_BOWL, DEFAULT_SIZE, DEFAULT_TRAY, bowlGeoms, downloadJson, isTray, minBowlRadius, parseScene } from "../studio/scene";
 import { toBase } from "../studio/coordinates";
 import { camMjcf, camSensor, mjFrame, REAR_CAM_DEFAULT } from "../components/CameraMarker";
 import type { CamPose } from "../components/CameraMarker";
@@ -263,6 +263,15 @@ export default function LabScreen() {
           {visible.bowl && (
             <Panel title="Vị trí bát" badge="Giới hạn vùng">
               <Stack p="sm" gap="xs">
+                <Tabs
+                  value={isTray(scene.bowl) ? "box" : "round"}
+                  onChange={(v) => setScene({ ...scene, bowl: v === "box" ? { ...DEFAULT_TRAY } : { ...DEFAULT_BOWL } })}
+                >
+                  <Tabs.List grow>
+                    <Tabs.Tab value="round">Bát tròn</Tabs.Tab>
+                    <Tabs.Tab value="box">Hộp chữ nhật</Tabs.Tab>
+                  </Tabs.List>
+                </Tabs>
                 <Group grow>
                   <NumberInput
                     size="xs"
@@ -299,41 +308,78 @@ export default function LabScreen() {
                     step={0.5}
                   />
                 </Group>
-                <Group grow>
-                  <NumberInput
-                    size="xs"
-                    label="Bán kính (cm)"
-                    description={`${(minBowlRadius(scene.objects) * 100).toFixed(1)} – 9 (chứa được vật)`}
-                    value={Number((scene.bowl.radius * 100).toFixed(1))}
-                    onChange={(v) =>
-                      setScene({ ...scene, bowl: { ...scene.bowl, radius: Math.max(minBowlRadius(scene.objects), Math.min(0.09, Number(v) / 100 || 0.045)) } })
-                    }
-                    min={minBowlRadius(scene.objects) * 100}
-                    max={9}
-                    step={0.5}
-                  />
-                  <NumberInput
-                    size="xs"
-                    label="Cao (cm)"
-                    description={largestTarget > 0 && scene.bowl.height <= scoringHeight + 1e-9
-                      ? `Thành thấp: vật có thể nằm yên nhưng chưa đạt tiêu chí vào bát. Chọn từ ${(Math.floor(scoringHeight * 200 + 1e-9) + 1) / 2} cm để chấm.`
-                      : "2 – 8"}
-                    value={Number((scene.bowl.height * 100).toFixed(1))}
-                    onChange={(v) =>
-                      setScene({ ...scene, bowl: { ...scene.bowl, height: Math.max(0.02, Math.min(0.08, Number(v) / 100 || 0.04)) } })
-                    }
-                    min={2}
-                    max={8}
-                    step={0.5}
-                  />
-                </Group>
+                {isTray(scene.bowl) ? (
+                  <>
+                    <Group grow>
+                      <NumberInput
+                        size="xs"
+                        label="Dài (cm, theo X)"
+                        description="8 – 20"
+                        value={Number(((scene.bowl.length ?? 0.12) * 100).toFixed(1))}
+                        onChange={(v) => setScene({ ...scene, bowl: { ...scene.bowl, length: Math.max(0.08, Math.min(0.2, Number(v) / 100 || 0.12)) } })}
+                        min={8}
+                        max={20}
+                        step={0.5}
+                      />
+                      <NumberInput
+                        size="xs"
+                        label="Rộng (cm, theo Y)"
+                        description="6 – 16"
+                        value={Number(((scene.bowl.width ?? 0.1) * 100).toFixed(1))}
+                        onChange={(v) => setScene({ ...scene, bowl: { ...scene.bowl, width: Math.max(0.06, Math.min(0.16, Number(v) / 100 || 0.1)) } })}
+                        min={6}
+                        max={16}
+                        step={0.5}
+                      />
+                    </Group>
+                    <NumberInput
+                      size="xs"
+                      label="Cao (cm)"
+                      description="2 – 8 · tường mỏng 3 mm"
+                      value={Number((scene.bowl.height * 100).toFixed(1))}
+                      onChange={(v) => setScene({ ...scene, bowl: { ...scene.bowl, height: Math.max(0.02, Math.min(0.08, Number(v) / 100 || 0.06)) } })}
+                      min={2}
+                      max={8}
+                      step={0.5}
+                    />
+                  </>
+                ) : (
+                  <Group grow>
+                    <NumberInput
+                      size="xs"
+                      label="Bán kính (cm)"
+                      description={`${(minBowlRadius(scene.objects) * 100).toFixed(1)} – 9 (chứa được vật)`}
+                      value={Number((scene.bowl.radius * 100).toFixed(1))}
+                      onChange={(v) =>
+                        setScene({ ...scene, bowl: { ...scene.bowl, radius: Math.max(minBowlRadius(scene.objects), Math.min(0.09, Number(v) / 100 || 0.045)) } })
+                      }
+                      min={minBowlRadius(scene.objects) * 100}
+                      max={9}
+                      step={0.5}
+                    />
+                    <NumberInput
+                      size="xs"
+                      label="Cao (cm)"
+                      description={largestTarget > 0 && scene.bowl.height <= scoringHeight + 1e-9
+                        ? `Thành thấp: vật có thể nằm yên nhưng chưa đạt tiêu chí vào bát. Chọn từ ${(Math.floor(scoringHeight * 200 + 1e-9) + 1) / 2} cm để chấm.`
+                        : "2 – 8"}
+                      value={Number((scene.bowl.height * 100).toFixed(1))}
+                      onChange={(v) =>
+                        setScene({ ...scene, bowl: { ...scene.bowl, height: Math.max(0.02, Math.min(0.08, Number(v) / 100 || 0.04)) } })
+                      }
+                      min={2}
+                      max={8}
+                      step={0.5}
+                    />
+                  </Group>
+                )}
                 <ColorInput
                   size="xs"
                   label="Màu bát"
                   value={scene.bowl.color}
                   onChange={(v) => /^#[0-9a-f]{6}$/i.test(v) && setScene({ ...scene, bowl: { ...scene.bowl, color: v } })}
                   format="hex"
-                  swatches={["#3366d9", "#e5484d", "#30a46c", "#f5c542"]}
+                  swatches={["#3366d9", "#8b9099", "#e5484d", "#30a46c", "#f5c542"]}
                 />
                 <Text size="xs" c="dimmed">
                   Bát dừng tại biên vùng thao tác. Hộp và bóng được đặt ngoài
