@@ -5,10 +5,12 @@ import math
 import mimetypes
 from pathlib import Path
 import re
+import urllib.error
+import urllib.request
 
 import mujoco
 
-from .. import config, paths
+from .. import config, paths, real_units
 from .store import render_full_replay
 
 
@@ -37,19 +39,24 @@ HIDDEN_DOCS = {"upstream_README", "chuan_bi_tay_that"}   # chuan_bi_tay_that: gh
 
 
 def docs_list():
-    """Các hướng dẫn Markdown trong docs/: tên file (không đuôi) và tiêu đề (dòng "# ..." đầu tiên). Bỏ qua HIDDEN_DOCS."""
+    """Tài liệu trong docs/: tên file (không đuôi), tiêu đề (dòng "# ..." đầu tiên) và loại.
+
+    kind = "html": có bản đọc cho người ở docs/html/<tên>.html (báo cáo, sổ tay); Studio hiện bản HTML, file .md là bản gốc cho agent.
+    kind = "md": hướng dẫn Markdown dựng thẳng trong Studio. Bỏ qua HIDDEN_DOCS.
+    """
     out = []
     for path in sorted(paths.DOCS.glob("*.md")):
         if path.stem in HIDDEN_DOCS:
             continue
         text = path.read_text(encoding="utf-8")
         title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
-        out.append({"name": path.stem, "title": title})
+        kind = "html" if (paths.DOCS / "html" / f"{path.stem}.html").is_file() else "md"
+        out.append({"name": path.stem, "title": title, "kind": kind})
     return out
 
 
 def handle_docs(handler, path):
-    """GET /studio/docs (danh sách), /studio/docs/<tên>.md (nội dung), /studio/docs/image/<file> (ảnh trong docs/image)."""
+    """GET /studio/docs (danh sách), /studio/docs/<tên>.md, /studio/docs/image/<file>, /studio/docs/html/<file> (báo cáo HTML + css/js)."""
     if path == "/studio/docs":
         handler._send(json.dumps({"docs": docs_list()}, ensure_ascii=False))
         return
@@ -57,12 +64,13 @@ def handle_docs(handler, path):
     if re.fullmatch(r"[A-Za-z0-9_-]+\.md", name) and name[:-3] not in HIDDEN_DOCS and (paths.DOCS / name).is_file():
         handler._send((paths.DOCS / name).read_text(encoding="utf-8"), "text/markdown")
         return
-    if name.startswith("image/"):
-        root = (paths.DOCS / "image").resolve()
-        file = (root / name[len("image/"):]).resolve()
-        if file.is_relative_to(root) and file.is_file():
-            handler._send(file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
-            return
+    for folder in ("image", "html"):
+        if name.startswith(folder + "/"):
+            root = (paths.DOCS / folder).resolve()
+            file = (root / name[len(folder) + 1:]).resolve()
+            if file.is_relative_to(root) and file.is_file():
+                handler._send(file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+                return
     handler.send_error(404)
 
 
@@ -79,9 +87,60 @@ def handle_train_stats(handler):
     handler._send(json.dumps(data, ensure_ascii=False))
 
 
+# --- Tay thật: Studio chỉ chuyển tiếp tới cầu nối learning/real_bridge.py (chạy trong venv có LeRobot) ---
+REAL_COMMANDS = {"connect", "disconnect", "target", "home", "hold", "estop", "enable", "tuning"}
+
+
+def bridge_call(path, body=None, timeout=2.0):
+    """Gọi cầu nối; trả dict. Cầu nối chưa chạy thì trả {"error", "bridge": False} thay vì ném lỗi."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(config.REAL_BRIDGE_URL + path, data=data,
+                                 headers={"Content-Type": "application/json"} if data is not None else {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:          # cầu nối trả 400 kèm {"error": ...}
+        try:
+            return json.loads(exc.read())
+        except ValueError:
+            return {"error": f"Cầu nối báo lỗi {exc.code}"}
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        return {"error": f"Chưa kết nối được cầu nối {config.REAL_BRIDGE_URL} ({getattr(exc, 'reason', exc)}). "
+                         "Chạy: python -m sim_engine.learning.real_bridge [--fake]", "bridge": False}
+
+
+def real_fk(lab, joints):
+    """Tư thế 3D của mô hình sim theo góc tay thật. Dùng MjData RIÊNG nên không đổi cảnh của Lab."""
+    arm, grip = real_units.real_to_sim(joints)
+    with lab.lock:
+        m = lab.m
+        d = mujoco.MjData(m)
+        d.qpos[:] = lab.d.qpos
+        d.qpos[lab.qadr] = arm
+        d.qpos[lab.fl] = grip
+        mujoco.mj_kinematics(m, d)
+        pose = {lab.bname(b): {"p": d.xpos[b].round(5).tolist(), "R": d.xmat[b].round(5).tolist()} for b in lab.all_ids}
+        ee = d.site_xpos[lab.site].round(5).tolist()
+    return {"pose": pose, "ee": ee, "sim_deg": [round(math.degrees(a), 2) for a in arm], "sim_grip_rad": round(grip, 4)}
+
+
+def handle_real_state(lab):
+    """GET /studio/real/state: trạng thái cầu nối + tư thế 3D (nếu đã có góc khớp)."""
+    state = bridge_call("/state", timeout=1.0)
+    if state.get("joints"):
+        state["sim"] = real_fk(lab, state["joints"])
+    return state
+
+
 def handle_get(handler, lab, path, query):
     if not path.startswith("/studio/"):
         return False
+    if path == "/studio/real/state":
+        handler._send(json.dumps(handle_real_state(lab), ensure_ascii=False))
+        return True
+    if path == "/studio/real/ports":                 # cổng USB đang cắm (cầu nối liệt kê vì venv Studio không có pyserial)
+        handler._send(json.dumps(bridge_call("/ports", timeout=1.5), ensure_ascii=False))
+        return True
     if path == "/studio/docs" or path.startswith("/studio/docs/"):
         handle_docs(handler, path)
         return True
@@ -140,7 +199,12 @@ def handle_post(handler, lab):
             raise ValueError("Invalid request size")
         body = json.loads(handler.rfile.read(length))
         store = lab.runner.store
-        if handler.path == "/studio/lab/delete":                                   # xoá replay Lab gần nhất
+        if len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] in REAL_COMMANDS:
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            # connect có thể chậm (mở cổng, ghi hiệu chuẩn); lệnh khác phải nhanh
+            result = bridge_call("/" + parts[3], body, timeout=15.0 if parts[3] == "connect" else 2.0)
+        elif handler.path == "/studio/lab/delete":                                   # xoá replay Lab gần nhất
             store.delete_lab()
             result = {"deleted": "lab"}
         elif len(parts) == 5 and parts[1:3] == ["studio", "runs"] and parts[4] == "delete":

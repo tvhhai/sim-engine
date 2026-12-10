@@ -1,0 +1,515 @@
+"""Cầu nối Studio <-> tay follower SO-101 thật qua LeRobot 0.7.0: python -m sim_engine.learning.real_bridge [--fake]
+
+Chạy tay thật (cần venv có lerobot[feetech]):  D:/vla/venv-lerobot/Scripts/python.exe -m sim_engine.learning.real_bridge
+Chạy giả lập (không cần phần cứng, venv nào cũng được):  ... -m sim_engine.learning.real_bridge --fake
+
+Mở HTTP chỉ trên 127.0.0.1 (mặc định cổng 8781). Studio chuyển tiếp /studio/real/* tới đây. Đơn vị là đơn vị LeRobot: 5 khớp tay bằng
+độ (tính từ giữa dải hiệu chuẩn), kẹp 0-100. Đổi sang sim nằm ở sim_engine/real_units.py, không ở đây.
+
+  GET  /state                 trạng thái: kết nối, lực, góc hiện tại, đích, home, lỗi, nhịp thực
+  POST /connect  {port, id}   kết nối (tay thật cần file hiệu chuẩn của id, chạy lerobot-calibrate trước). Home = tư thế lúc kết nối
+  POST /target   {joints}     đặt góc đích (một phần hay đủ 6 khớp); vòng điều khiển đi tới đó, tối đa max_step độ mỗi nhịp
+  POST /home                  đích = tư thế lúc kết nối
+  POST /hold                  đích = vị trí hiện tại (dừng tại chỗ, vẫn giữ lực)
+  POST /estop                 DỪNG KHẨN: tắt lực mọi động cơ ngay, xoá đích. Tay KHÔNG có phanh: tay sẽ rơi theo trọng lực
+  POST /enable                bật lực lại sau dừng khẩn (đích = vị trí hiện tại, không giật)
+  POST /disconnect            ngắt (tắt lực)
+  GET  /ports                 cổng serial đang cắm (Studio hỏi mỗi 2 giây để thấy ngay khi cắm / rút USB)
+  POST /tuning   {max_step?, motors?: {tên: {thanh ghi: số}}, reset?}
+                              tinh chỉnh. max_step đổi ngay; thanh ghi động cơ (PID, gia tốc, giới hạn mô-men) là EEPROM nên CHỈ ghi
+                              khi đã tắt lực. Tay thật: lưu theo id vào ~/.cache/sim_engine/real_tuning/<id>.json, kết nối lần sau
+                              tự ghi lại (LeRobot configure() luôn đặt lại PID mặc định khi kết nối)
+An toàn: chỉ nhận POST JSON, từ chối Origin lạ; đích bị kẹp trong giới hạn của chính tay đó (file hiệu chuẩn; tay giả: MJCF), chừa 3°;
+bước mỗi nhịp bị giới hạn; mất kết nối thì báo lỗi, không đoán.
+"""
+import argparse
+import json
+import math
+import re
+import threading
+import time
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
+# Giới hạn khớp KHÔNG tự đặt: tay thật lấy từ file hiệu chuẩn LeRobot của chính tay đó (calibration_limits), tay giả lấy từ MJCF
+# (mjcf_limits). LeRobot tính độ từ GIỮA dải hiệu chuẩn nên giới hạn là ±nửa dải. Chừa LIMIT_MARGIN độ để không ép vào chặn cơ khí
+# (ép vào chặn -> quá tải -> động cơ nhả lực, xem sổ tay mục 6.2).
+LIMIT_MARGIN = 3.0
+RESOLUTION = 4096          # STS3215: 4096 bước / vòng
+CONTROL_HZ = 30
+DEFAULT_MAX_STEP = 2.0   # độ (hoặc % kẹp) mỗi nhịp 30 Hz = 60 độ/giây: đủ chậm để kịp bấm dừng khẩn
+ALLOWED_ORIGINS = ("http://127.0.0.1", "http://localhost")
+MAX_STEP_RANGE = (0.2, 6.0)   # 6 - 180 độ/giây; trên 6 khó kịp bấm dừng khẩn
+TELEMETRY_EVERY = 15          # đọc tải / nhiệt / điện áp mỗi 15 nhịp (2 lần/giây) để không làm chậm vòng 30 Hz
+# Thanh ghi chỉnh được từ Studio: (nhỏ nhất, lớn nhất). Đều nằm vùng EEPROM của STS3215: LeRobot chỉ mở khoá ghi khi tắt lực.
+TUNING_REGISTERS = {
+    "P_Coefficient": (0, 254),     # cứng: cao bám đích nhanh nhưng dễ rung
+    "I_Coefficient": (0, 254),     # bù sai lệch tĩnh; LeRobot để 0
+    "D_Coefficient": (0, 254),     # giảm rung / vọt lố
+    "Acceleration": (0, 254),      # gia tốc tối đa (đơn vị 100 bước/s²); 0 = không giới hạn
+    "Max_Torque_Limit": (0, 1000), # mô-men tối đa, đơn vị 0,1 %
+}
+# Giá trị LeRobot 0.7.0 đặt khi kết nối (SOFollowerConfig: P 16, I 0, D 32; configure_motors: Acceleration 254;
+# so_follower.configure(): kẹp Max_Torque_Limit 500 để không cháy động cơ, khớp khác giữ 1000)
+LEROBOT_TUNING = {name: {"P_Coefficient": 16, "I_Coefficient": 0, "D_Coefficient": 32, "Acceleration": 254,
+                         "Max_Torque_Limit": 500 if name == "gripper" else 1000} for name in JOINTS}
+TUNING_DIR = Path.home() / ".cache" / "sim_engine" / "real_tuning"
+# Chip USB-serial của bo điều khiển servo bus (Waveshare / Feetech dùng CH340 / CH343 của QinHeng; vài bo dùng CP210x, FTDI)
+USB_SERIAL_VIDS = {0x1A86: "QinHeng CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI"}
+
+
+def calibration_limits(calibration: dict) -> dict:
+    """Giới hạn (đơn vị LeRobot) từ file hiệu chuẩn: khớp tay ±(nửa dải đã quét − LIMIT_MARGIN) độ, kẹp 0-100.
+    `calibration`: {tên: obj có range_min, range_max} (MotorCalibration) hoặc dict cùng khoá."""
+    out = {}
+    for name in JOINTS[:5]:
+        c = calibration[name]
+        lo, hi = (c["range_min"], c["range_max"]) if isinstance(c, dict) else (c.range_min, c.range_max)
+        half = (hi - lo) / 2 * 360 / (RESOLUTION - 1) - LIMIT_MARGIN
+        out[name] = (-round(half, 1), round(half, 1))
+    out["gripper"] = (0.0, 100.0)
+    return out
+
+
+def mjcf_limits(xml_path: str) -> dict:
+    """Giới hạn cho tay giả: dải khớp trong MJCF của sim (cùng mô hình SO-101), đổi ra ±nửa dải độ như LeRobot."""
+    ranges = {j.get("name"): [float(v) for v in j.get("range").split()]
+              for j in ET.parse(xml_path).iter("joint") if j.get("name") in JOINTS and j.get("range")}
+    out = {}
+    for name in JOINTS[:5]:
+        lo, hi = ranges[name]
+        half = math.degrees(hi - lo) / 2 - LIMIT_MARGIN
+        out[name] = (-round(half, 1), round(half, 1))
+    out["gripper"] = (0.0, 100.0)
+    return out
+
+
+def clamp_joints(joints: dict, limits: dict) -> dict:
+    """Chỉ giữ tên khớp hợp lệ, ép kiểu số, kẹp trong `limits`. Báo lỗi nếu có tên lạ hoặc số không hữu hạn."""
+    out = {}
+    for name, value in joints.items():
+        if name not in limits:
+            raise ValueError(f"Khớp lạ: {name}")
+        v = float(value)
+        if v != v or v in (float("inf"), float("-inf")):
+            raise ValueError(f"Giá trị không hợp lệ cho {name}")
+        lo, hi = limits[name]
+        out[name] = min(hi, max(lo, v))
+    return out
+
+
+def list_ports() -> list:
+    """Cổng serial đang có. `likely` = chip USB-serial hay gặp ở bo servo SO-101 (không phải Bluetooth). Không mở cổng."""
+    try:
+        from serial.tools import list_ports as lp
+    except ImportError:            # venv không có pyserial (chạy --fake trong venv sim-engine)
+        return []
+    out = []
+    for p in sorted(lp.comports(), key=lambda p: p.device):
+        chip = USB_SERIAL_VIDS.get(p.vid or -1)
+        out.append({"device": p.device, "description": p.description or "", "chip": chip,
+                    "likely": bool(chip) and "bluetooth" not in (p.description or "").lower()})
+    return out
+
+
+def clamp_tuning(motors: dict) -> dict:
+    """Kiểm {tên khớp: {thanh ghi: số}}: chỉ nhận khớp / thanh ghi đã biết, số nguyên trong dải. Sai thì báo lỗi, không kẹp lặng lẽ."""
+    out = {}
+    for name, regs in motors.items():
+        if name not in JOINTS or not isinstance(regs, dict):
+            raise ValueError(f"Khớp lạ: {name}")
+        for reg, value in regs.items():
+            if reg not in TUNING_REGISTERS:
+                raise ValueError(f"Thanh ghi không cho chỉnh: {reg}")
+            lo, hi = TUNING_REGISTERS[reg]
+            v = int(value)
+            if v != value or not lo <= v <= hi:
+                raise ValueError(f"{name}.{reg} phải là số nguyên {lo}-{hi}")
+            out.setdefault(name, {})[reg] = v
+    return out
+
+
+def tuning_path(robot_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", robot_id) or robot_id.startswith("."):
+        raise ValueError("id hiệu chuẩn chỉ gồm chữ, số, _ . -")
+    return TUNING_DIR / f"{robot_id}.json"
+
+
+def load_tuning(robot_id: str) -> dict:
+    """Tinh chỉnh đã lưu của tay `robot_id`: {"max_step"?: số, "motors": {...}}. Chưa có thì {}."""
+    path = tuning_path(robot_id)
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {"max_step": data.get("max_step"), "motors": clamp_tuning(data.get("motors", {}))}
+
+
+def step_toward(current: dict, target: dict, max_step: float) -> dict:
+    """Mỗi khớp đi về đích tối đa max_step (độ hoặc % kẹp)."""
+    return {n: current[n] + max(-max_step, min(max_step, target[n] - current[n])) for n in current}
+
+
+class FakeArm:
+    """Tay giả: động cơ đi về đích với tốc độ hữu hạn. Dùng để thử giao diện và test khi chưa cắm tay."""
+
+    def __init__(self, port: str, robot_id: str):
+        from .. import config, real_units
+
+        self.port, self.id = port, robot_id
+        self.limits = mjcf_limits(config.SCENE_XML)
+        # Bắt đầu ở tư thế nghỉ của sim (gập gọn, kẹp khép), đổi sang đơn vị LeRobot bằng real_units như tay thật
+        self.pos = real_units.sim_to_real(config.HOME_QPOS_RAD[:5], config.GRIPPER_REST_RAD)
+        self.goal = dict(self.pos)
+        self.torque = True
+        self.tuning = {n: dict(v) for n, v in LEROBOT_TUNING.items()}
+
+    def read_tuning(self) -> dict:
+        return {n: dict(v) for n, v in self.tuning.items()}
+
+    def write_tuning(self, motors: dict):
+        for name, regs in motors.items():
+            self.tuning[name].update(regs)
+
+    def telemetry(self) -> dict:
+        """Số đo giả: tải theo độ lệch tới đích, điện áp 12 V, nhiệt 31-35 °C. Chỉ để thử giao diện."""
+        out = {}
+        for i, n in enumerate(JOINTS):
+            lag = abs(self.goal[n] - self.pos[n]) if self.torque else 0.0
+            out[n] = {"load": round(min(100.0, 3 + lag * 6), 1) if self.torque else 0.0, "voltage": 12.1,
+                      "temperature": 31 + i % 5, "status": 0}
+        return out
+
+    def read(self) -> dict:
+        if self.torque:
+            self.pos = step_toward(self.pos, self.goal, 6.0)   # giả lập servo đi tối đa 6 độ mỗi lần đọc
+        return dict(self.pos)
+
+    def write(self, goal: dict):
+        self.goal = dict(goal)
+
+    def set_torque(self, on: bool):
+        self.torque = on
+        self.goal = dict(self.pos)
+
+    def close(self):
+        self.torque = False
+
+
+class LeRobotArm:
+    """Tay thật qua SO101Follower. Tự làm từng bước kết nối để ghi Goal_Position = vị trí hiện tại TRƯỚC khi bật lực
+    (connect() của LeRobot bật lực trong configure(); thanh ghi đích còn giá trị cũ thì tay có thể giật tới đó)."""
+
+    def __init__(self, port: str, robot_id: str):
+        from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
+
+        self.port, self.id = port, robot_id
+        self.robot = SO101Follower(SO101FollowerConfig(port=port, id=robot_id))
+        if not self.robot.calibration:
+            raise RuntimeError(f"Chưa có file hiệu chuẩn cho id '{robot_id}' ({self.robot.calibration_fpath}). "
+                               f"Chạy lerobot-calibrate --robot.type=so101_follower --robot.port={port} --robot.id={robot_id}")
+        self.limits = calibration_limits(self.robot.calibration)
+        bus = self.robot.bus
+        bus.connect()
+        try:
+            bus.disable_torque()
+            if not bus.is_calibrated:              # file có nhưng động cơ chưa nhận: ghi vào (giống _keep_calibration_file)
+                bus.write_calibration(self.robot.calibration)
+            present = bus.sync_read("Present_Position", num_retry=2)
+            bus.sync_write("Goal_Position", present)
+            self.robot.configure()                 # PID, chế độ vị trí; bật lại lực khi xong
+            saved = load_tuning(robot_id).get("motors")
+            if saved:
+                # configure() vừa đặt lại PID mặc định: ghi lại tinh chỉnh đã lưu. Tắt lực vài mili giây; đích = vị trí hiện tại
+                # nên bật lại không giật (vì vậy nên kết nối khi tay ở tư thế nghỉ)
+                bus.disable_torque(num_retry=2)
+                self.write_tuning(saved)
+                bus.sync_write("Goal_Position", bus.sync_read("Present_Position", num_retry=2))
+                bus.enable_torque(num_retry=2)
+        except Exception:
+            bus.disconnect(disable_torque=True)
+            raise
+        self.torque = True
+
+    def read_tuning(self) -> dict:
+        bus = self.robot.bus
+        values = {reg: bus.sync_read(reg, normalize=False, num_retry=2) for reg in TUNING_REGISTERS}
+        return {n: {reg: int(values[reg][n]) for reg in TUNING_REGISTERS} for n in JOINTS}
+
+    def write_tuning(self, motors: dict):
+        for name, regs in motors.items():
+            for reg, value in regs.items():
+                self.robot.bus.write(reg, name, value, normalize=False, num_retry=2)
+
+    def telemetry(self) -> dict:
+        """Present_Load đơn vị 0,1 % mô-men tối đa (dấu = chiều), Present_Voltage 0,1 V, Present_Temperature °C, Status bit lỗi."""
+        bus = self.robot.bus
+        load, volt, temp, stat = (bus.sync_read(r, normalize=False, num_retry=1)
+                                  for r in ("Present_Load", "Present_Voltage", "Present_Temperature", "Status"))
+        return {n: {"load": round(load[n] / 10, 1), "voltage": round(volt[n] / 10, 1), "temperature": int(temp[n]),
+                    "status": int(stat[n])} for n in JOINTS}
+
+    def read(self) -> dict:
+        return dict(self.robot.bus.sync_read("Present_Position", num_retry=2))
+
+    def write(self, goal: dict):
+        self.robot.bus.sync_write("Goal_Position", goal)
+
+    def set_torque(self, on: bool):
+        bus = self.robot.bus
+        if on:
+            bus.sync_write("Goal_Position", bus.sync_read("Present_Position", num_retry=2))
+            bus.enable_torque(num_retry=2)
+        else:
+            bus.disable_torque(num_retry=2)
+        self.torque = on
+
+    def close(self):
+        self.robot.bus.disconnect(disable_torque=True)
+
+
+class Bridge:
+    """Giữ một tay và chạy vòng điều khiển CONTROL_HZ ở luồng riêng. Mọi truy cập tay đi qua self.lock."""
+
+    def __init__(self, fake: bool, max_step: float = DEFAULT_MAX_STEP):
+        self.fake, self.max_step = fake, max_step
+        self.lock = threading.Lock()
+        self.arm = None
+        self.robot_id = None
+        self.tuning = self.telemetry = None
+        self.present = self.command = self.target = self.home = None
+        self.error, self.estopped, self.hz = "", False, 0.0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    # --- lệnh ---
+    def connect(self, port: str, robot_id: str):
+        with self.lock:
+            if self.arm is not None:
+                raise ValueError("Đã kết nối; ngắt trước")
+            saved = {} if self.fake else load_tuning(robot_id)     # cũng kiểm id hợp lệ trước khi mở cổng
+            arm = (FakeArm if self.fake else LeRobotArm)(port, robot_id)
+            self.arm, self.robot_id = arm, robot_id
+            if saved.get("max_step"):
+                self.max_step = min(MAX_STEP_RANGE[1], max(MAX_STEP_RANGE[0], float(saved["max_step"])))
+            self.tuning = arm.read_tuning()
+            self.telemetry = arm.telemetry()
+            self.present = arm.read()
+            self.command = dict(self.present)
+            self.target = dict(self.present)
+            self.home = dict(self.present)
+            self.error, self.estopped = "", False
+
+    def disconnect(self):
+        with self.lock:
+            if self.arm is not None:
+                try:
+                    self.arm.close()
+                finally:
+                    self.arm = None
+                    # xoá cả góc / Home: để lại thì giao diện hiện số cũ như thể tay vẫn nối
+                    self.present = self.home = self.target = self.command = self.tuning = self.telemetry = None
+
+    def set_target(self, joints: dict):
+        with self.lock:
+            self._require(active=True)
+            self.target = {**self.target, **clamp_joints(joints, self.arm.limits)}
+
+    def go_home(self):
+        with self.lock:
+            self._require(active=True)
+            self.target = dict(self.home)
+
+    def hold(self):
+        with self.lock:
+            self._require(active=True)
+            self.target = dict(self.present)
+            self.command = dict(self.present)
+
+    def estop(self):
+        with self.lock:           # không _require: dừng khẩn luôn được bấm
+            self.estopped = True
+            if self.arm is not None:
+                self.arm.set_torque(False)
+                if self.present is not None:
+                    self.target = dict(self.present)
+                    self.command = dict(self.present)
+
+    def enable(self):
+        with self.lock:
+            self._require(active=False)
+            self.arm.set_torque(True)
+            self.present = self.arm.read()
+            self.target = dict(self.present)
+            self.command = dict(self.present)
+            self.estopped = False
+
+    def set_tuning(self, body: dict):
+        """Đổi max_step (ngay, kể cả đang giữ lực) và / hoặc thanh ghi động cơ (chỉ khi đã tắt lực). reset = về mặc định LeRobot."""
+        with self.lock:
+            motors = LEROBOT_TUNING if body.get("reset") else clamp_tuning(body.get("motors") or {})
+            if body.get("reset") or motors:
+                if self.arm is None:
+                    raise ValueError("Chưa kết nối tay")
+                if self.arm.torque:
+                    raise ValueError("Ghi PID / gia tốc / giới hạn mô-men cần TẮT LỰC trước (bấm Dừng khẩn khi tay ở tư thế thấp), "
+                                     "vì đây là thanh ghi EEPROM, động cơ chỉ mở khoá khi tắt lực")
+            if body.get("max_step") is not None:
+                v = float(body["max_step"])
+                if not MAX_STEP_RANGE[0] <= v <= MAX_STEP_RANGE[1]:
+                    raise ValueError(f"max_step phải trong {MAX_STEP_RANGE[0]}-{MAX_STEP_RANGE[1]} độ/nhịp")
+                self.max_step = v
+            if motors:
+                self.arm.write_tuning(motors)
+                self.tuning = self.arm.read_tuning()
+            if self.arm is not None and not self.fake:     # lưu theo id để lần kết nối sau ghi lại
+                path = tuning_path(self.robot_id)
+                if body.get("reset"):
+                    path.unlink(missing_ok=True)
+                else:
+                    changed = {n: {r: v for r, v in regs.items() if v != LEROBOT_TUNING[n][r]}
+                               for n, regs in self.tuning.items()}
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps({"max_step": self.max_step,
+                                                "motors": {n: r for n, r in changed.items() if r}}, indent=1), encoding="utf-8")
+
+    def state(self) -> dict:
+        with self.lock:
+            return {"mode": "fake" if self.fake else "real", "connected": self.arm is not None,
+                    "port": self.arm.port if self.arm else None,
+                    "torque": bool(self.arm and self.arm.torque), "estopped": self.estopped, "joints": self.present,
+                    "target": self.target, "home": self.home, "error": self.error, "hz": round(self.hz, 1),
+                    "max_step": self.max_step, "limits": self.arm.limits if self.arm else None, "id": self.robot_id,
+                    "tuning": self.tuning, "telemetry": self.telemetry, "tuning_defaults": LEROBOT_TUNING,
+                    "tuning_ranges": TUNING_REGISTERS, "max_step_range": MAX_STEP_RANGE}
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=1)
+        self.disconnect()
+
+    def _require(self, active: bool):
+        if self.arm is None:
+            raise ValueError("Chưa kết nối tay")
+        if active and (self.estopped or not self.arm.torque):
+            raise ValueError("Đang dừng khẩn / tắt lực: bấm Bật lực trước")
+
+    # --- vòng điều khiển ---
+    def _loop(self):
+        period, count, t0 = 1 / CONTROL_HZ, 0, time.perf_counter()
+        while not self._stop.is_set():
+            start = time.perf_counter()
+            with self.lock:
+                if self.arm is not None:
+                    try:
+                        self.present = self.arm.read()
+                        if self.arm.torque and not self.estopped and self.target:
+                            self.command = step_toward(self.command, self.target, self.max_step)
+                            self.arm.write(self.command)
+                        if count % TELEMETRY_EVERY == 0:
+                            self.telemetry = self.arm.telemetry()
+                        self.error = ""
+                    except Exception as exc:   # mất kết nối / lỗi động cơ: báo lên giao diện, giữ nguyên đích
+                        self.error = f"{type(exc).__name__}: {exc}"
+            count += 1
+            if (now := time.perf_counter()) - t0 >= 1.0:
+                self.hz, count, t0 = count / (now - t0), 0, now
+            time.sleep(max(0.0, period - (time.perf_counter() - start)))
+
+
+def make_handler(bridge: Bridge):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _json(self, payload, code=200):
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path == "/state":
+                self._json(bridge.state())
+            elif path == "/ports":
+                self._json({"ports": list_ports(), "mode": "fake" if bridge.fake else "real"})
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            origin = self.headers.get("Origin")
+            if origin and not origin.startswith(ALLOWED_ORIGINS):
+                self.send_error(403)
+                return
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                self.send_error(415)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= length <= 4096:
+                    raise ValueError("Yêu cầu quá lớn")
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("Nội dung phải là object")
+                path = urlparse(self.path).path
+                if path == "/connect":
+                    bridge.connect(str(body.get("port", "FAKE")), str(body.get("id", "my_follower")))
+                elif path == "/disconnect":
+                    bridge.disconnect()
+                elif path == "/target":
+                    if not isinstance(body.get("joints"), dict):
+                        raise ValueError("Thiếu joints")
+                    bridge.set_target(body["joints"])
+                elif path == "/home":
+                    bridge.go_home()
+                elif path == "/hold":
+                    bridge.hold()
+                elif path == "/estop":
+                    bridge.estop()
+                elif path == "/enable":
+                    bridge.enable()
+                elif path == "/tuning":
+                    bridge.set_tuning(body)
+                else:
+                    self.send_error(404)
+                    return
+                self._json(bridge.state())
+            except Exception as exc:   # lỗi kết nối, thiếu hiệu chuẩn, giá trị sai: trả về cho giao diện hiện
+                self._json({"error": f"{exc}"}, 400)
+
+    return Handler
+
+
+def serve(port: int, fake: bool, max_step: float = DEFAULT_MAX_STEP):
+    """Tạo server (port 0 = cổng ngẫu nhiên, dùng cho test). Trả về (server, bridge); gọi server.serve_forever()."""
+    bridge = Bridge(fake, max_step)
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(bridge)), bridge
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8781)
+    parser.add_argument("--fake", action="store_true", help="tay giả, không cần phần cứng")
+    parser.add_argument("--max-step", type=float, default=DEFAULT_MAX_STEP,
+                        help=f"độ mỗi nhịp {CONTROL_HZ} Hz (mặc định {DEFAULT_MAX_STEP} = {DEFAULT_MAX_STEP * CONTROL_HZ:.0f} độ/giây)")
+    args = parser.parse_args()
+    server, bridge = serve(args.port, args.fake, args.max_step)
+    print(f"Cầu nối tay {'GIẢ' if args.fake else 'THẬT'} ở http://127.0.0.1:{args.port} (Ctrl+C để dừng, tay sẽ tắt lực)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        bridge.close()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

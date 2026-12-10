@@ -209,3 +209,14 @@ SETTLED_SPEED = 0.05        # hộp chuyển động chậm hơn mức này (m/s
 PYTHON = os.path.join(
     os.path.dirname(__file__), "..", "lerobot", ".venv", "bin", "python3"
 )
+
+# --- Tay SO-101 thật (LeRobot 0.7.0, chế độ độ) <-> mô phỏng. Dùng ở real_units.py; ĐỔI ĐƠN VỊ CHỈ Ở ĐÓ. ---
+# LeRobot báo 5 khớp tay bằng ĐỘ tính từ GIỮA dải đã quét lúc lerobot-calibrate; kẹp bằng 0-100 (% dải hiệu chuẩn).
+# Sim dùng radian với số 0 theo MJCF. Công thức:  q_sim(rad) = SIGN * radians(deg_thật) + radians(OFFSET_DEG).
+# CHƯA ĐO trên tay thật (2026-12-10): SIGN = +1 và OFFSET = 0 chỉ là giá trị tạm. Cách đo: đặt tay thật ở vài tư thế (home, duỗi
+# thẳng, gập 90°), so góc màn "Tay thật" in ra với tư thế 3D, sửa dấu trước rồi độ lệch. Đo xong ghi số và ngày vào đây.
+REAL_JOINT_SIGN = (1, 1, 1, 1, 1)                    # pan, lift, elbow, wrist_flex, wrist_roll; CHƯA ĐO
+REAL_JOINT_OFFSET_DEG = (0.0, 0.0, 0.0, 0.0, 0.0)    # CHƯA ĐO
+REAL_GRIPPER_CLOSED = 0.0     # giá trị kẹp LeRobot (0-100) ứng với GRIPPER_CLOSED_RAD; CHƯA ĐO (có thể đảo: 100 = khép)
+REAL_GRIPPER_OPEN = 100.0     # giá trị kẹp LeRobot ứng với GRIPPER_OPEN_RAD; CHƯA ĐO
+REAL_BRIDGE_URL = os.environ.get("SIM_REAL_BRIDGE", "http://127.0.0.1:8781")   # cầu nối learning/real_bridge.py
