@@ -21,12 +21,29 @@ DESCRIPTION = """Mô phỏng MuJoCo cánh tay **SO-101** gắp hộp đỏ 4 cm 
 - **{n} ván, {frames} khung, 30 khung/giây.** Chỉ giữ ván thành công.
 - **Thầy giáo:** policy viết tay `scripted_minjerk:ScriptedPolicyHybridMinJerk` (IK + quỹ đạo minimum-jerk; 94-99 % thành công
   trên 774 seed chấm).
-- **Đầu vào:** `observation.images.top` (camera trên cao, 320x240), `observation.images.wrist` (camera cổ tay), `observation.state`
+- **Đầu vào:** `observation.images.top` (camera trên cao, 640x480), `observation.images.wrist` (camera cổ tay), `observation.state`
   (5 góc khớp tính bằng độ + độ mở kẹp 0-100).
 - **Action:** 5 góc khớp đích (rad) + lệnh kẹp (-1 khép .. 1 mở).
 - **Seed:** 3000-4999 (bộ chấm dùng 0-2499 nên không trùng). Câu lệnh: "Pick up the red box and place it in the bowl".
 - **Mốc so sánh:** ACT train trên dữ liệu kiểu này + 4 vòng DAgger, gộp 3 checkpoint: 84,8 % trên 774 seed.
 """
+
+
+DESCRIPTION_ACT_TRAY = """Mô phỏng MuJoCo cánh tay **SO-101** gắp hộp đỏ hoặc bóng đỏ 4 cm bỏ vào **hộp xám** 12x10x6 cm (Lab X -21, Y 0). Repo: github.com/tvhhai/sim-engine, nhánh my-work.
+
+- **{n} ván, {frames} khung, 30 khung/giây** (60 hộp + 60 bóng). Chỉ giữ ván thành công; 6 cụm vị trí x 10 ván lệch vài cm, r 22-37 cm, |góc| <= 60 độ quanh trục vai.
+- **Thầy giáo:** `scripted_minjerk:ScriptedPolicyFinal`. **Đầu vào:** `observation.images.front` (frontcam 640x480), `observation.images.wrist` (640x480), `observation.state`.
+- **Câu lệnh:** "Pick up the red box/ball and place it in the gray tray". **Action:** 5 góc khớp đích + lệnh kẹp.
+"""
+
+DESCRIPTION_SMOLVLA_TRAY = """Mô phỏng MuJoCo cánh tay **SO-101**, cảnh ba hộp vuông 4 cm **đỏ / xanh lá / cam** (+ vật xám gây nhiễu ở ~30% bố cục), đích là **hộp xám** 12x10x6 cm (Lab X -21, Y 0). Repo: github.com/tvhhai/sim-engine, nhánh my-work.
+
+- **{n} ván, {frames} khung, 30 khung/giây:** 120 bố cục x 3 lệnh màu (cùng cảnh đầu, chỉ đổi chữ). Vùng r 20-37 cm, |góc| <= 90 độ quanh trục vai.
+- **Thầy giáo:** `scripted_minjerk:ScriptedPolicyFinal`. **Đầu vào:** `observation.images.front` (frontcam 640x480), `observation.images.wrist`, `observation.state`.
+- **Câu lệnh:** "Pick up the {{red|green|orange}} box and place it in the gray tray". Train: SmolVLA 30k bước, batch 32 (`learning/configs/smolvla_tray_front.yaml`).
+"""
+
+PRESETS = {"act_tray": DESCRIPTION_ACT_TRAY, "smolvla_tray": DESCRIPTION_SMOLVLA_TRAY}
 
 
 def main():
@@ -37,6 +54,7 @@ def main():
     parser.add_argument("--keep", default=None, help="chỉ giữ các ván này, vd 0-49,500-549 (50 hộp + 50 bóng của bộ gộp v2); ghi đè --first")
     parser.add_argument("--private", action="store_true", help="repo riêng tư")
     parser.add_argument("--description", default=None, help="mô tả thay cho DESCRIPTION mặc định ({n} = số ván, {frames} = số khung)")
+    parser.add_argument("--preset", choices=sorted(PRESETS), default=None, help="mô tả dựng sẵn cho bộ demo khay xám (act_tray | smolvla_tray); --description ghi đè")
     parser.add_argument("--dry-run", action="store_true", help="chỉ in thông tin, không đẩy")
     args = parser.parse_args()
 
@@ -80,7 +98,7 @@ def main():
         return
     ds.push_to_hub(tags=["LeRobot", "so101", "mujoco", "simulation", "pick-and-place"], license="apache-2.0",
                    private=args.private,
-                   dataset_description=(args.description or DESCRIPTION).format(n=ds.num_episodes, frames=ds.num_frames))
+                   dataset_description=(args.description or PRESETS.get(args.preset) or DESCRIPTION).format(n=ds.num_episodes, frames=ds.num_frames))
     print(f"Đã đẩy: https://huggingface.co/datasets/{args.repo_id}")
     print(f"Xem từng ván: https://huggingface.co/spaces/lerobot/visualize_dataset?path={args.repo_id}")
 

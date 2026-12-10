@@ -46,20 +46,21 @@ MIN_LIFT_M = 0.02                               # ván chỉ được giữ khi 
                                                 # (record_four_objects) tự trượt vào bát, 0 bước kẹp mà vẫn "thành công" -> demo dạy sai. Cùng ngưỡng với record_four_objects.
 
 
-def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS, env_state=False, noise=0.0, rng=None):
+def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS, env_state=False, noise=0.0, rng=None,
+                grasp=None, xy_shift=(0.0, 0.0), max_steps=None, info_out=None, scene=None):
     """Chạy thầy giáo một ván có ảnh. Trả (thành công?, danh sách khung hình).
 
     Khung hình chưa được ghi vào dataset ngay: phải chờ hết ván mới biết thành công hay không.
     noise > 0: thỉnh thoảng làm tay lệch khỏi đường thầy chọn (xem NOISE_*), nhưng khung hình vẫn ghi lệnh ĐÚNG của thầy ở
     trạng thái đã lệch đó -> AI được thấy "lệch rồi thì sửa thế này" (ý tưởng của DART / DAgger).
     """
-    env, options = sim_setup.make_env(seed, kind, size, color, images=bool(cameras))   # env có hộp ở vị trí của seed
+    env, options = sim_setup.make_env(seed, kind, size, color, images=bool(cameras), grasp=grasp, xy_shift=xy_shift, **(scene or {}))   # env có hộp ở vị trí của seed (hoặc của bảng bố cục: scene xy/yaw/bowl/bowl_xy)
     policy = default_policy(env)                                  # thầy giáo: policy viết tay mặc định (config.DEFAULT_POLICY, bản min-jerk)
     obs, _ = env.reset(seed=seed, options=options)                # đặt tay về home, đặt hộp và bát; obs = quan sát đầu tiên
     policy.reset()                                                # xoá trạng thái cũ của thầy (phase về 0)
     frames, info, push = [], {}, None
     z0, grasp_steps, max_lift = float(env.get_box_pos()[2]), 0, 0.0
-    for t in range(config.MAX_EPISODE_STEPS):                     # tối đa 500 bước (~16 giây)
+    for t in range(max_steps or config.MAX_EPISODE_STEPS):        # tối đa 500 bước (~16 giây); max_steps nhỏ hơn: tools/search_grasps.py cắt sớm cách chậm hơn cách tốt nhất
         with contextlib.redirect_stdout(io.StringIO()):           # thầy giáo in nhiều dòng debug; nuốt đi cho log gọn
             action = policy.select_action({"state": obs["state"], "images": {}, "task": task})
             # thầy KHÔNG nhìn ảnh ("images": {}): nó đọc vị trí hộp thẳng từ mô phỏng. Ảnh chỉ để ghi lại cho AI học.
@@ -81,6 +82,9 @@ def run_episode(seed, kind, size, color, task, cameras=sim_setup.DEFAULT_CAMERAS
         if truncated or policy._phase > 10:                       # hết giờ, hoặc thầy đã xong (phase 11 = đã về home)
             break
     _, info, _ = env.settle(action, info)                         # chờ hộp nằm yên trong bát rồi mới chấm thành công
+    if info_out is not None:
+        info_out["chosen"] = getattr(policy, "chosen", None)      # (profile, timing) teacher đã chọn, để tools/search_grasps.py ghi lại
+        info_out["capped"] = bool(max_steps and len(frames) >= max_steps and policy._phase <= 10)
     env.close()
     lifted = grasp_steps > 0 and max_lift >= MIN_LIFT_M            # chặn ván "vào bát mà không kẹp" (kiểu 8047)
     return bool(info.get("success")) and lifted, frames
@@ -106,6 +110,13 @@ def main():
                         help="camera đưa vào dataset, cách nhau dấu phẩy: front, wrist, top; để trống = không ảnh")
     parser.add_argument("--env-state", action="store_true", help="thêm toạ độ thật của vật và bát (thí nghiệm, robot thật không có)")
     parser.add_argument("--noise", type=float, default=0.0, help="độ lệch đẩy tay khi ghi (vd 0.02); 0 = không đẩy")
+    parser.add_argument("--layout-file", default=None,
+                        help="file JSON: danh sách {\"seed\", \"x\", \"y\", \"yaw\"} (mét, độ); ghi đúng các bố cục này theo thứ tự thay cho vị trí theo seed "
+                             "(demo ACT theo cụm). Seed vẫn là nhãn ván; không dùng seed thuộc bộ chấm. Dừng khi đủ --episodes hoặc hết danh sách")
+    parser.add_argument("--tray", action="store_true", help="hộp chữ nhật xám 12x10x6 cm thay bát xanh")
+    parser.add_argument("--bowl-xy", type=float, nargs=2, default=None, metavar=("X", "Y"), help="tâm bát / hộp (m); mặc định theo seed")
+    parser.add_argument("--grasp-table", default=None,
+                        help="bảng cách gắp tìm bởi tools/search_grasps.py (JSON); seed có trong bảng chạy đúng cách đó, seed khác teacher tự chọn. Chỉ dùng khi ghi demo, không dùng khi chấm")
     args = parser.parse_args()
     cameras = tuple(c for c in args.cameras.split(",") if c)
     rng = np.random.default_rng(0)                                # nhiễu cố định theo seed 0: chạy lại ra cùng dataset
@@ -114,12 +125,18 @@ def main():
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     task = sim_setup.TASKS[args.kind].format(color=args.color_name)   # vd "Pick up the red box and place it in the bowl"
+    if args.tray:
+        task = task.replace("in the bowl", "in the gray tray")             # câu nhiệm vụ đúng với vật đích: hộp chữ nhật xám (SmolVLA đọc câu này)
     # Tạo dataset rỗng. robot_type chỉ là nhãn mô tả. use_videos=True: ảnh lưu thành mp4.
     # streaming_encoding=True: nén video song song trong lúc ván kế đang chạy (nhanh hơn ~5 lần so với nén sau mỗi ván).
     ds = LeRobotDataset.create(args.repo_id, sim_setup.FPS, sim_setup.features(cameras, args.env_state), root=args.root,
                                robot_type="so101_follower", use_videos=bool(cameras), streaming_encoding=bool(cameras),
                                encoder_queue_maxsize=sim_setup.ENCODER_QUEUE)
-    seed_list = None
+    table = {}
+    if args.grasp_table:
+        table = json.loads(Path(args.grasp_table).read_text(encoding="utf-8")).get(args.kind, {})
+    layouts = json.loads(Path(args.layout_file).read_text(encoding="utf-8")) if args.layout_file else None
+    seed_list = [int(item["seed"]) for item in layouts] if layouts else None
     if args.seed_file:
         raw = Path(args.seed_file).read_text(encoding="utf-8").replace(",", " ").replace("[", " ").replace("]", " ")
         seed_list = [int(v) for v in raw.split()]
@@ -131,12 +148,22 @@ def main():
                 if idx >= len(seed_list):
                     break                                         # hết danh sách seed
                 seed = seed_list[idx]
-            ok, frames = run_episode(seed, args.kind, args.size, args.color, task, cameras, args.env_state, args.noise, rng)
+            entry = table.get(str(seed))
+            scene = {}
+            if layouts:
+                item = layouts[idx]
+                scene.update(xy=[item["x"], item["y"]], yaw=item.get("yaw", 0.0))
+            if args.tray:
+                scene.update(bowl={"shape": "box"})
+            if args.bowl_xy:
+                scene.update(bowl_xy=list(args.bowl_xy))
+            ok, frames = run_episode(seed, args.kind, args.size, args.color, task, cameras, args.env_state, args.noise, rng,
+                                     grasp=entry["grasp"] if entry and entry.get("grasp") else None, scene=scene)
             if ok:
                 for frame in frames:
                     ds.add_frame(frame)                           # đưa từng khung vào bộ đệm của ván hiện tại
                 ds.save_episode()                                 # chốt ván: ghi parquet, đẩy ảnh đi nén video
-                log["kept"].append({"seed": seed, "frames": len(frames)})
+                log["kept"].append({"seed": seed, "frames": len(frames), **({"grasp_table": True} if entry and entry.get("grasp") else {}), **({"layout": layouts[idx]} if layouts else {})})
             else:
                 log["failed"].append(seed)                        # ván hỏng: bỏ hết khung, chỉ ghi lại seed để biết
             done = len(log["kept"])
