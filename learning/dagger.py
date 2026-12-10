@@ -70,7 +70,7 @@ def object_lost(env, size, z0):
 def in_bowl_now(env):
     """Vật không bị kẹp và đã nằm trong lòng bát (theo chiều ngang), có thể chưa nằm yên."""
     box, bowl = env.get_box_pos(), env.get_bowl_pos()
-    return not env._grasped and float(np.linalg.norm(box[:2] - bowl[:2])) < env.bowl_inner
+    return not env._grasped and env.in_bowl_xy(box)
 
 
 def make_teacher(env):

@@ -13,6 +13,8 @@ import av
 import numpy as np
 import pandas as pd
 
+from . import sim_setup
+
 
 def read_tables(root):
     def read(folder):
@@ -35,7 +37,7 @@ def camera_frames(root, meta, camera):
                 digest = hashlib.sha256()
                 for _ in range(int(e.length)):
                     fr = next(frames)
-                    assert abs(fr.time*30-count) < 0.5 and (fr.width, fr.height) == (320, 240)
+                    assert abs(fr.time*30-count) < 0.5 and (fr.width, fr.height) == (sim_setup.IMAGE_W, sim_setup.IMAGE_H)
                     digest.update(fr.to_ndarray(format="rgb24").tobytes())
                     count += 1
                 assert round(e[key+"/to_timestamp"]*30) == count

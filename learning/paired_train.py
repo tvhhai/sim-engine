@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from lerobot.datasets.sampler import EpisodeAwareSampler
 
+from . import sim_setup
 from .turn_manifest import actions_by_episode, signature
 
 
@@ -102,7 +103,7 @@ def check_batch(root, index):
             raise ValueError("Chuỗi action sai kích thước hoặc chứa giá trị lỗi")
         for cam in ("rear", "wrist"):
             view = frame["observation.images."+cam]
-            if view.shape != (3, 240, 320) or not view.std() > 0.01:
+            if view.shape != (3, sim_setup.IMAGE_H, sim_setup.IMAGE_W) or not view.std() > 0.01:
                 raise ValueError(f"Khung hình lỗi ở camera {cam}")
     print("Đã đọc batch 16 mẫu, đúng bốn lệnh, hai camera và chuỗi 50 action", flush=True)
 

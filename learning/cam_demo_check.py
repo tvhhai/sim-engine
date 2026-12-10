@@ -13,7 +13,7 @@ from sim_engine.policies import default_policy
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'D:/vla/cam_b/report/demo_check'; os.makedirs(OUT, exist_ok=True)
 cam = VARIANTS['b']
 pos = np.array(cam['pos']); x = np.array(cam['xyaxes'][:3]); y = np.array(cam['xyaxes'][3:]); z = np.cross(x, y)
-def proj(p, W=320, H=240):
+def proj(p, W=sim_setup.IMAGE_W, H=sim_setup.IMAGE_H):
     d = np.array(p) - pos; xc, yc, zc = d @ x, d @ y, -(d @ z)
     f = (H / 2) / math.tan(math.radians(cam['fovy']) / 2)
     return W / 2 + f * xc / zc, H / 2 - f * yc / zc
@@ -21,7 +21,7 @@ def proj(p, W=320, H=240):
 def margin(layout):
     m = []
     for k in ('box', 'ball'):
-        u, v = proj([layout[k][0], layout[k][1], 0.44]); m.append(min(u, 320 - u, v, 240 - v))
+        u, v = proj([layout[k][0], layout[k][1], 0.44]); m.append(min(u, sim_setup.IMAGE_W - u, v, sim_setup.IMAGE_H - v))
     return min(m)
 
 seeds = list(range(8000, 8200))

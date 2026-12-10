@@ -109,6 +109,9 @@
     <camera name="rearcam" pos="0.05 -0.31 1.07" xyaxes="1 0 0 0 0.9309 0.3652" fovy="55"/>
     <!-- Góc B (2026-12-04): dời sang trái / thấp xuống, xoay Z -27°. Chọn bằng biến môi trường SIM_REAR_CAM=b (xem learning/camera_variants.py). -->
     <camera name="rearcam_b" pos="-0.14 -0.31 0.98" xyaxes="0.891 -0.454 0 0.4226 0.8295 0.3652" fovy="56"/>
+    <!-- frontcam (2026-12-10): đứng phía trước bàn (y +0,25, cao 0,8 m) nhìn xuống và về phía tay, chúc ~62°, fovy 62. Khoá "front" của dataset trỏ tới camera này
+         (thay cho rear / webcam cũ). rearcam / rearcam_b chỉ còn là tư thế cũ, bộ demo mới không dùng. -->
+    <camera name="frontcam" pos="0 0.25 0.8" xyaxes="-1 0 0 0 -0.8877 0.4605" fovy="62"/>
 
     <body name="table" pos="0 0 0.2">
       <geom name="table_top" type="box" size="0.45 0.40 0.02" pos="0 0 0.20" material="wood_mat" contype="1" conaffinity="1" mass="10"/>

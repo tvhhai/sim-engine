@@ -35,10 +35,10 @@ from ..renderer import OffscreenRenderer
 FPS = config.CONTROL_FREQ                      # 30 khung hình / giây = số bước điều khiển mỗi giây (thực tế 31,25 Hz, xem
                                                # config.PHYSICS_SUBSTEPS). LeRobot dùng số này để biết "1 giây là bao nhiêu khung".
 ENCODER_QUEUE = 1500                            # khung đệm mỗi camera cho bộ nén video streaming: mặc định 30 làm rớt khung khi máy bận (video ngắn hơn dữ liệu, lệch ảnh-hành động); ván dài nhất < 1000 khung
-IMAGE_H, IMAGE_W = 240, 320                    # kích thước ảnh lưu vào dataset. Nhỏ hơn 640x480 gốc để train vừa GPU 4 GB.
+IMAGE_H, IMAGE_W = 480, 640                    # kích thước ảnh lưu vào dataset: 640x480 (đổi từ 320x240 ngày 09/12/2026 để train lại từ đầu; train trên Colab, máy nhà 4 GB chỉ chấm/ghi).
                                                # Đổi lại: hộp 4 cm trong camera trước chỉ còn khoảng 6x6 điểm ảnh.
 from .camera_variants import rear_camera_name
-CAMERAS = {"front": "webcam", "wrist": "arm_cam", "top": "topcam", "rear": rear_camera_name()}   # tên trong dataset -> tên camera MJCF. "rear" theo biến SIM_REAR_CAM (a = rearcam, b = rearcam_b).
+CAMERAS = {"front": "frontcam", "wrist": "arm_cam", "top": "topcam", "rear": rear_camera_name()}   # tên trong dataset -> tên camera MJCF. "rear" theo biến SIM_REAR_CAM (a = rearcam, b = rearcam_b).
                                                # front: camera cố định chéo phía trước, đặt xa (hộp 4 cm ~6x6 điểm ảnh);
                                                # wrist: camera gắn cổ tay, đi theo tay (lúc ở home KHÔNG thấy hộp);
                                                # top: camera nhìn thẳng từ trên xuống, thấy cả bàn (hộp ~12x12 điểm ảnh);
@@ -49,7 +49,7 @@ CAMERAS.update(camera1="topcam", camera2="arm_cam")
                                                # đổi tên camera dataset -> camera1/2 (rename_map trong configs/smolvla_finetune.yaml).
                                                # eval / DAgger đọc rename_map từ checkpoint (spec_from_features) nên camera1 trỏ đúng
                                                # camera đã học (top hay rear); hai dòng này chỉ là dự phòng cho checkpoint không có bảng.
-DEFAULT_CAMERAS = ("front", "wrist")           # bộ camera của dataset v1
+DEFAULT_CAMERAS = ("front", "wrist")           # bộ camera mặc định từ 2026-12-10: front (frontcam, MJCF) + wrist
 ENV_STATE_NAMES = ["box_x", "box_y", "box_z", "bowl_x", "bowl_y"]
                                                # "thông tin ăn gian" (privileged): toạ độ thật của vật và bát, đọc thẳng từ mô phỏng.
                                                # Robot thật không có; chỉ dùng để thí nghiệm "nếu AI biết chắc vật ở đâu thì
@@ -105,23 +105,26 @@ def displaced_on_table(pos, initial, size, bowl, bowl_inner):
             and np.linalg.norm(pos[:2] - bowl[:2]) >= bowl_inner)
 
 
-def make_env(seed, kind="box", size=0.04, color="#e5484d", images=True):
+def make_env(seed, kind="box", size=0.04, color="#e5484d", images=True, grasp=None, xy_shift=(0.0, 0.0), *, xy=None, yaw=0.0, bowl=None, bowl_xy=None):
     """Env có một vật (hộp / bóng cỡ `size`) đặt ở vị trí hộp của seed. Trả (env, options cho reset).
 
     Dùng chế độ "lab_objects" của env (giống Studio Lab) để đổi được loại vật và kích thước; env chuẩn chỉ có hộp 3 cm.
     options = {"bowl_xy": ...} phải truyền vào env.reset(seed=..., options=options) để bát nằm đúng chỗ của seed.
     images=False dùng khi không cần ảnh (thí nghiệm chỉ toạ độ, hoặc dựng phần mô tả cảnh của replay): nhanh hơn nhiều.
 
-    Env tự render 2 camera của config.CAMERA_NAMES ở 640x480; ta TẮT cái đó và tự render bằng renderer nhỏ (320x240) trong
+    Env tự render 2 camera của config.CAMERA_NAMES ở 640x480; ta TẮT cái đó và tự render bằng renderer IMAGE_W x IMAGE_H (640x480) trong
     to_frame, chỉ những camera thí nghiệm cần (xem env._lr_renderer).
     """
-    xy, bowl = seed_scene(seed)
-    obj = {"id": "target", "type": kind, "x": xy[0], "y": xy[1], "yaw": 0, "size": size, "color": color}
-    env = SO101PickPlaceEnv(render_images=False, end_on_success=False, lab_objects=[obj])
+    seed_xy, seed_bowl = seed_scene(seed) if xy is None or bowl_xy is None else (None, None)
+    xy = seed_xy if xy is None else xy                    # xy / yaw: vị trí và góc xoay vật đặt thẳng (bảng bố cục demo), thay cho vị trí theo seed
+    bowl_xy = seed_bowl if bowl_xy is None else bowl_xy   # bowl: cấu hình lab_bowl (vd {"shape": "box"} = hộp chữ nhật xám); bowl_xy: tâm bát / hộp
+    obj = {"id": "target", "type": kind, "x": xy[0] + xy_shift[0], "y": xy[1] + xy_shift[1], "yaw": yaw, "size": size, "color": color}
+    env = SO101PickPlaceEnv(render_images=False, end_on_success=False, lab_objects=[obj], lab_bowl=bowl)
+    env.grasp_override = grasp      # cách gắp đã tìm sẵn (dict, xem policies.scripted_minjerk.decode_grasp); None = teacher tự chọn như mặc định
     # MuJoCo vẽ ảnh từ camera ảo trong mô hình (không phải ảnh chụp thật). Gắn renderer vào env để to_frame dùng.
     env._lr_renderer = OffscreenRenderer(env.model, IMAGE_W, IMAGE_H) if images else None
     env._renderer = env._lr_renderer           # để env.close() đóng luôn renderer (giải phóng bộ nhớ đồ hoạ)
-    return env, {"bowl_xy": bowl}
+    return env, {"bowl_xy": [float(v) for v in bowl_xy]}
 
 
 def to_frame(env, obs, action, task, cameras=DEFAULT_CAMERAS, env_state=False):
