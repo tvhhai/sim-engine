@@ -186,6 +186,17 @@ flowchart TB
   class p4,p8 data
   class p11 default
   class p0,p1,p2,p3,p5,p6,p7,p9,p10 sim
+  %% Giải thích khi rê chuột (Studio, GitHub): cú pháp click ... call noop() "..."
+  click p0 call noop() "Nâng khuỷu và cổ tay trước, vai nâng sau, để cánh tay không quét trúng vật nằm sát đế (seed 2164)."
+  click p1 call noop() "Đi ngang ở độ cao an toàn; không với tới thì hạ độ cao đích. Hạn 60 bước; tay không tiến thêm trong 8 bước liền thì coi là kẹt và sang phase kế."
+  click p2 call noop() "Độ cao pre-grasp = độ cao kẹp + 3 cm. Xoay cổ tay (roll) cho hai hàm song song mặt hộp ngay tại đây, trước khi hạ."
+  click p3 call noop() "Hạ thẳng đứng tới GRASP_Z = 0,43 m (ngang tâm hộp). Mỗi bước đích đầu tay tiến tối đa 2 cm."
+  click p4 call noop() "Đóng kẹp rồi chờ env báo hai hàm cùng chạm hộp. Quá 30 bước chưa kẹp được thì quay lại phase 2 hạ lại."
+  click p5 call noop() "Nhấc từ từ: lệnh khớp đổi tối đa 0,01 mỗi bước để hộp không bị giật tuột."
+  click p6 call noop() "Đi tới trên bát ở độ cao mang hộp; bát lệch góc nhiều so với hộp thì đi vòng qua một điểm trung gian."
+  click p7 call noop() "Hạ tới PLACE_Z = 0,475 m (miệng bát ở 0,46 m). Ngưỡng tới nơi nới lên 4 cm vì tay giữ thẳng đứng thường thiếu 2-4 cm."
+  click p8 call noop() "Mở kẹp tới khi hộp rời cả hai hàm và hàm di động mở tới 0,8 rad."
+  click p9 call noop() "Rút lên, chờ tối đa 15 bước cho hộp nằm yên rồi mới kiểm tra hộp có trong bát không."
 ```
 
 *Đường đi rắn: hàng 1 từ trái sang phải, hàng 2 từ phải sang trái, hàng 3 từ trái sang phải.*
@@ -206,6 +217,8 @@ qpos += dq * 0.4                             # nhích 40%, lặp tối đa 40 l�
 ```
 
 > **Lưu ý:** IK này chỉ điều khiển *vị trí* 3D của đầu tay, không điều khiển *hướng* của tay (ví dụ góc xoay cổ tay).
+
+Giải thích đầy đủ (ma trận, Jacobian, vì sao có `lam`, minimum-jerk): [mục 4c](#4c-toan-phia-sau-chuyen-dong-ma-tran-ik-minimum-jerk).
 
 </details>
 
@@ -247,6 +260,208 @@ Không ai "quyết định" cả: hộp được nhấc lên nhờ ma sát thậ
 | Đầu ra | Góc khớp đích (qua IK) | Action trực tiếp, mô hình tự học cách đi tới |
 
 > **Vì sao vẫn dùng policy "gian lận"?** Nó chỉ là *máy tạo dữ liệu mẫu*. Chạy nó nhiều lần để ghi lại (ảnh, góc khớp, action) của các ván thắng. Sau đó AI (ACT, SmolVLA) học từ dữ liệu đó, mà AI *chỉ được nhìn ảnh*. Việc "nhìn ảnh để biết hộp ở đâu" là phần AI tự học, không phải phần bạn viết. Vì vậy phần này của policy viết tay **không cần viết lại**: nó đúng vai trò của nó trong sim.
+
+## 4c. Toán phía sau chuyển động: ma trận, IK, minimum-jerk
+
+Mỗi bước (1/30 giây) policy làm bốn việc theo thứ tự: chọn **điểm đích** (mục 4b) → **làm mượt** đường đi tới đích bằng minimum-jerk →
+**IK** đổi điểm 3D thành 5 góc khớp → **đổi góc ra action** [-1, 1] gửi cho env. Policy mặc định là `ScriptedPolicyFinal` trong
+`policies/scripted_minjerk.py` (`config.DEFAULT_POLICY`); nó kế thừa IK của `policies/scripted_policy.py` và chỉ thay phần làm mượt.
+
+```mermaid
+flowchart LR
+  A["Điểm đích<br/>(x, y, z) của phase"] --> B["Minimum-jerk<br/>điểm trung gian via"]
+  B --> C["IK lặp<br/>_solve_ik(via)"]
+  C --> D["5 góc khớp<br/>(radian)"]
+  D --> E["_to_action<br/>[-1, 1]"]
+  E --> F["env.step<br/>ctrl = góc đích"]
+  F -->|"FK: đầu tay ở đâu"| A
+```
+
+### 4c.1 Vị trí và hướng: ma trận biến đổi 4x4
+
+Mỗi khâu (link) của tay có một **khung tọa độ** riêng. Quan hệ giữa khung cha và khung con viết bằng một ma trận 4x4:
+
+```text
+      | R  p |      R: ma trận xoay 3x3 (hướng của khung con nhìn từ khung cha)
+T  =  |      |      p: vector 3x1 (gốc của khung con nằm ở đâu trong khung cha)
+      | 0  1 |
+```
+
+Nhân một điểm `[x, y, z, 1]` với T là vừa xoay vừa dời điểm đó sang khung cha. Khớp quay một góc q quanh trục z thì phần xoay là:
+
+```text
+Rz(q) = | cos q  -sin q  0 |
+        | sin q   cos q  0 |
+        |   0       0    1 |
+```
+
+SO-101 là một chuỗi: đế → `shoulder_pan` → `shoulder_lift` → `elbow_flex` → `wrist_flex` → `wrist_roll` → kẹp. Vị trí đầu tay trong khung thế giới là
+**tích các ma trận** dọc chuỗi:
+
+```text
+T_đầu_tay = T_đế · T1(q1) · T2(q2) · T3(q3) · T4(q4) · T5(q5) · T_kẹp
+```
+
+Mỗi `Ti(qi)` = (dời và xoay cố định đọc từ file MJCF `assets/*.xml`) x (xoay qi quanh trục khớp). Đây là **động học thuận (FK)**: biết
+góc → tính ra đầu tay ở đâu. MuJoCo làm việc này trong `mj_kinematics`; kết quả đọc ở `data.site_xpos[ee_site]` (vị trí) và
+`data.site_xmat` (ma trận xoay). Trong `_solve_ik`, hàm `_fk` chỉ gọi `mj_kinematics` + `mj_comPos` vì chỉ cần hình học, không cần va chạm.
+
+FK dễ (nhân ma trận). Chiều ngược lại, **biết đầu tay cần ở đâu → tìm góc**, mới là IK, và khó hơn nhiều: phương trình phi tuyến
+(sin, cos lồng nhau), có thể vô nghiệm (ngoài tầm với), một nghiệm hoặc vô số nghiệm (5 khớp nhưng chỉ ràng buộc 3 số x, y, z).
+
+### 4c.2 Jacobian: "xoay mỗi khớp một chút thì đầu tay đi đâu"
+
+Jacobian J là ma trận đạo hàm của vị trí đầu tay theo góc khớp. Với 3 tọa độ và 5 khớp, J có 3 hàng, 5 cột:
+
+```text
+dp = J · dq        dp: dịch chuyển nhỏ của đầu tay (3 số, mét)
+                   dq: thay đổi nhỏ của 5 góc khớp (radian)
+cột i của J = đầu tay dịch theo hướng nào, nhanh cỡ nào khi CHỈ khớp i xoay
+```
+
+**Ví dụ tay phẳng 2 khớp** (hai đoạn dài l1 = l2 = 10 cm, q1 = 30°, q2 = 60°) để thấy con số thật:
+
+```text
+FK:  x = l1·cos q1 + l2·cos(q1+q2) = 0,0866 m
+     y = l1·sin q1 + l2·sin(q1+q2) = 0,1500 m
+
+J = | -l1·sin q1 - l2·sin(q1+q2)   -l2·sin(q1+q2) |  =  | -0,150  -0,100 |
+    |  l1·cos q1 + l2·cos(q1+q2)    l2·cos(q1+q2) |     |  0,087   0,000 |
+```
+
+Đọc cột 1: xoay khớp 1 thêm 0,01 rad (0,57°) thì đầu tay đi (-1,5 mm; +0,87 mm). Trong mã, MuJoCo tính sẵn J cho tay thật:
+`mujoco.mj_jacSite(model, ik, jacp, jacr, ee_site)`; `jacp` là phần vị trí, `jacr` là phần xoay (vận tốc góc), rồi lấy 5 cột của 5 khớp
+tay (`self._dof_ids`).
+
+### 4c.3 IK lặp: damped least squares
+
+Ý tưởng: J chỉ đúng cho bước **nhỏ**, nên đi từng bước nhỏ và tính lại J mỗi vòng.
+
+```text
+lặp tối đa 40 lần (IK_ITERATIONS):
+    e  = đích − đầu_tay                         # còn thiếu bao nhiêu (vector 3D)
+    dừng nếu |e| < 1 mm                          # IK_TOLERANCE = 0.001
+    J  = jacobian tại tư thế hiện tại
+    dq = Jᵀ · (J·Jᵀ + λ²·I)⁻¹ · e               # damped least squares, λ = IK_DAMPING = 0.05
+    q  = q + 0.4 · dq                            # IK_STEP_GAIN: chỉ đi 40% cho an toàn
+    q  = FK lại (_fk) để có đầu tay mới
+```
+
+Vì sao công thức này:
+
+- J không vuông (3x5) nên không nghịch đảo được. `Jᵀ(J·Jᵀ)⁻¹` là **giả nghịch đảo**: trong vô số dq đưa đầu tay đi đúng e, chọn dq
+  **nhỏ nhất** (khớp xoay ít nhất).
+- `+ λ²·I` là **giảm chấn**. Khi tay gần duỗi thẳng (gọi là **điểm kỳ dị**, singularity), J·Jᵀ gần như không nghịch đảo được và giả
+  nghịch đảo đòi góc khổng lồ. Ví dụ tay 2 khớp gần thẳng (q2 = 0,5°), muốn đi 1 cm: giả nghịch đảo đòi dq = (566°; -1134°); thêm
+  λ = 0,05 chỉ còn (-1,1°; -0,6°), chấp nhận chưa tới đích ngay để không giật. Đây chính là lý do tay thật cũng nên tránh duỗi thẳng hết cỡ.
+- Ví dụ tay 2 khớp ở trên, muốn đầu tay sang phải 1 cm: vòng đầu dq = (-1,19°; -3,16°), nhân 0,4 còn (-0,47°; -1,26°); sau 9 vòng
+  đầu tay cách đích 0,85 mm < 1 mm thì dừng.
+
+IK chạy trên **bản sao** `_ik_data` nên tính thử không làm robot mô phỏng cử động. Nó bắt đầu từ tư thế hiện tại, nên nghiệm tìm được là
+nghiệm **gần** tư thế đang có (tay không nhảy sang tư thế khác hẳn).
+
+### 4c.4 Ba nhiệm vụ phụ trong `_solve_ik`
+
+5 khớp mà chỉ ràng buộc 3 số (x, y, z) nên còn **2 bậc tự do thừa**. Mã dùng phần thừa đó cho ba việc:
+
+1. **Kẹp chúc thẳng xuống** (phase 2-9, `TOOL_DOWN_PHASES`): thêm 3 hàng vào bài toán. Trục kẹp `a` (từ cổ tay tới đầu tay) đổi hướng
+   theo `da = ω × a`, với ω = `jacr · dq`. Tích có hướng viết thành ma trận phản đối xứng `[a]×` (hàm `_skew`), nên
+   `J_hướng = −[a]× · jacr`. Ghép `[J ; w·J_hướng]` với w = `TOOL_DOWN_WEIGHT` = 0,02: nhỏ vì vị trí quan trọng hơn hướng
+   (comment trong mã: w ≥ 0,1 làm đầu tay không tới đích).
+2. **Tư thế vòm ưa thích** (không gian null):
+   ```text
+   dq = J⁺·e  +  (I − J⁺·J) · K · mask · (q_ưa_thích − q)
+   ```
+   `(I − J⁺J)` chiếu chuyển động vào **không gian null** của J: những kiểu xoay khớp mà đầu tay (gần đúng) đứng yên. Nhờ vậy kéo khớp về
+   góc ưa thích `POSTURE_PREF_DEG = (0, 10, -15, 60, 0)` độ mà không làm lệch đích. K = `POSTURE_GAIN` = 0,1; `mask` = (0, 1, 1, 1, 0)
+   chỉ kéo 3 khớp giữa.
+3. **Giới hạn khớp**: khớp đã chạm giới hạn mà dq còn đẩy ra ngoài thì bị **khoá** (xoá cột của nó khỏi J) rồi giải lại, để phần chuyển
+   động còn thiếu dồn sang khớp khác. Chỉ `np.clip` thì vòng sau J vẫn dồn chuyển động vào khớp đã kẹt. Bật ở phase 5-7
+   (`IK_LIMIT_PHASES`, đo 200 seed: 198/200).
+
+Ngoài ra `wrist_roll` có thể bị khoá ở một góc (`roll`) để kẹp song song mặt hộp; khi đó IK chỉ dùng 4 khớp.
+
+### 4c.5 Từ góc khớp ra action
+
+```text
+action_i = 2 · (q_i − lo_i) / (hi_i − lo_i) − 1          # _to_action, lo/hi = ctrlrange của actuator i
+ctrl_i   = lo_i + (action_i + 1) / 2 · (hi_i − lo_i)      # env.step đổi ngược lại
+```
+
+Actuator của MuJoCo là **servo vị trí** (giống STS3215 ngoài đời): `ctrl` là góc đích, bộ điều khiển P bên trong kéo khớp về góc đó.
+Kẹp đi riêng: `action[5]` = -1 khép (-0,1 rad), +1 mở (1,2 rad); `action[6]` lặp lại `action[5]`.
+
+### 4c.6 Minimum-jerk: đi êm từ điểm đầu tới điểm cuối
+
+Nếu mỗi bước cứ nhắm thẳng đích, tay vọt mạnh ngay bước đầu rồi chậm dần (bản cũ làm mượt hàm mũ: mỗi bước đi `alpha` = 0,5-0,8 phần
+quãng còn lại). **Jerk** là đạo hàm của gia tốc; jerk lớn = tay giật, hộp văng, động cơ thật bị sốc. Quỹ đạo làm tổng jerk nhỏ nhất
+(Flash & Hogan, 1985; tay người với tới vật đi gần đúng như vậy) là đa thức bậc 5:
+
+```text
+s(τ) = 10τ³ − 15τ⁴ + 6τ⁵          τ = bước / T, chạy 0 → 1
+via  = p0 + (đích − p0) · s(τ)    điểm trung gian bước này; IK nhắm via, không nhắm thẳng đích
+```
+
+s(0) = 0, s(1) = 1, vận tốc và gia tốc ở hai đầu đều bằng 0: tăng tốc êm, nhanh nhất ở giữa, giảm tốc êm.
+
+| τ | 0 | 0,1 | 0,2 | 0,3 | 0,4 | 0,5 | 0,6 | 0,7 | 0,8 | 0,9 | 1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| s (quãng đã đi) | 0 | 0,009 | 0,058 | 0,163 | 0,317 | 0,5 | 0,683 | 0,837 | 0,942 | 0,991 | 1 |
+| s′ (vận tốc / vận tốc trung bình) | 0 | 0,24 | 0,77 | 1,32 | 1,73 | **1,875** | 1,73 | 1,32 | 0,77 | 0,24 | 0 |
+
+Quãng đã đi theo bước, T = 10 bước. Đường chữ S là minimum-jerk; đường vọt lên ngay là làm mượt hàm mũ cũ (alpha = 0,5):
+
+```mermaid
+xychart-beta
+  title "Quãng đã đi (0 = điểm đầu, 1 = đích)"
+  %% series: minimum-jerk | làm mượt hàm mũ (α = 0.5)
+  x-axis "bước" [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  y-axis "quãng" 0 --> 1
+  line [0, 0.009, 0.058, 0.163, 0.317, 0.5, 0.683, 0.837, 0.942, 0.991, 1]
+  line [0, 0.5, 0.75, 0.875, 0.938, 0.969, 0.984, 0.992, 0.996, 0.998, 0.999]
+```
+
+Vận tốc của minimum-jerk (đơn vị: lần vận tốc trung bình), đỉnh 1,875 ở giữa đường:
+
+```mermaid
+xychart-beta
+  title "Vận tốc minimum-jerk"
+  %% series: vận tốc s′(τ)
+  x-axis "τ" [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
+  y-axis "vận tốc" 0 --> 2
+  bar [0, 0.24, 0.77, 1.32, 1.73, 1.875, 1.73, 1.32, 0.77, 0.24, 0]
+```
+
+**Chọn T (số bước của một đoạn)** trong `ScriptedPolicyMinJerk._move_toward`:
+
+```text
+T = max(MJ_MIN_STEPS, ceil(1,875 · quãng / MJ_TCP_PEAK))    MJ_MIN_STEPS = 4, MJ_TCP_PEAK = 0,03 m/bước (0,9 m/s ở 30 Hz)
+T ≤ 60% hạn của phase (MJ_TIMEOUT_SHARE)                    để còn thời gian bám đích
+```
+
+Ví dụ đoạn dài 20 cm: T = ceil(1,875 · 0,20 / 0,03) = 13 bước ≈ 0,43 giây, tốc độ đỉnh đúng 3 cm/bước.
+
+**Nối hai đoạn không dừng** (`MJ_BLEND`, ví dụ phase 1 → 2, 5 → 6 → 7): đoạn mới bắt đầu bằng vận tốc v0 của đoạn trước nhờ cộng thêm
+một đa thức bậc 5 khác:
+
+```text
+via = p0 + (đích − p0)·s(τ) + v0·T·h(τ)        h(τ) = τ − 6τ³ + 8τ⁴ − 3τ⁵
+h(0) = h(1) = 0, h′(0) = 1, h′(1) = 0, h″ = 0 ở hai đầu → lúc nối vận tốc liên tục, tới đích vẫn dừng êm
+```
+
+Không nối 2 → 3 (lơ lửng trên hộp → hạ xuống): tay phải dừng hẳn trên hộp rồi hạ thẳng đứng, không quét ngang vào hộp.
+
+**Hai không gian:** phase 1, 2, 3, 5, 6, 7, 9 (`MJ_PHASES`) nội suy trong **không gian 3D** rồi giải IK mỗi bước → đầu tay đi đường thẳng.
+Phase 10 (về home, đích là góc khớp) nội suy thẳng trong **không gian khớp**: `goal = q0 + (q_home − q0) · s(τ)`, tốc độ đỉnh
+`MJ_JOINT_PEAK` = 0,12 đơn vị action mỗi bước. Đích được đọc lại mỗi bước, nên vật xê dịch thì đường vẫn bám theo.
+
+### 4c.7 Liên hệ với tay thật
+
+- STS3215 thật cũng là servo vị trí: LeRobot gửi `Goal_Position` (góc), không gửi lực. Gửi góc nhảy cóc thì servo thật giật đúng như
+  bản làm mượt cũ; quỹ đạo êm (minimum-jerk) giúp cả trong sim lẫn ngoài đời.
+- Gần điểm kỳ dị (tay duỗi thẳng), Jacobian gần suy biến và mô-men trọng lực lớn nhất: giống lý do tay follower thật hay "bật về" khi
+  duỗi hết (xem `so_tay_lerobot_tay_that.md` mục 6.2).
+- Policy AI (ACT, SmolVLA) **không** dùng IK: nó xuất thẳng góc khớp. IK và minimum-jerk chỉ nằm trong thầy viết tay tạo dữ liệu.
 
 ## 5. File nào mở trước
 

@@ -1,0 +1,413 @@
+# Sổ tay LeRobot: hai tay SO-101 thật trên laptop này
+
+Hướng dẫn cắm leader + follower SO-101 vào laptop Windows này, kiểm tra từng tay, teleop, rồi ghi dataset. Mọi lệnh đã đối chiếu với
+**LeRobot 0.7.0** cài trong `D:/vla/venv-lerobot` (mã nguồn `lerobot/robots/so_follower`, `lerobot/motors/motors_bus.py`) và tài liệu
+chính thức [SO-101](https://huggingface.co/docs/lerobot/so101). Danh sách chuẩn bị phía mô phỏng (camera, ACT) xem
+[`chuan_bi_tay_that.md`](chuan_bi_tay_that.md).
+
+## 0. Đã cài sẵn trên máy (2026-12-10)
+
+| Thứ | Trạng thái |
+|---|---|
+| Python 3.12 + LeRobot 0.7.0 + torch 2.14 CUDA | có sẵn trong `D:/vla/venv-lerobot` |
+| Driver động cơ Feetech | **mới cài**: `uv pip install --python D:/vla/venv-lerobot/Scripts/python.exe "lerobot[feetech,hardware]==0.7.0"` thêm `rustypot 1.16.0`, `pyserial 3.5`, `deepdiff 8.6.2`, `pynput 1.8.2` (+ `orderly-set`, `six`). Không đổi gói nào khác. |
+| Lệnh CLI | `lerobot-find-port`, `lerobot-setup-motors`, `lerobot-calibrate`, `lerobot-teleoperate`, `lerobot-find-joint-limits`, `lerobot-find-cameras`, `lerobot-record`, `lerobot-replay`, `lerobot-rollout` trong `D:/vla/venv-lerobot/Scripts` |
+| Script chẩn đoán | `learning/check_real_arms.py` (mục 5) |
+| File hiệu chuẩn | **chưa có** trên máy này (`~/.cache/huggingface/lerobot/calibration` trống). Phải hiệu chuẩn lại hoặc chép từ máy cũ (mục 3). |
+| Cổng COM hiện có | COM3, COM4 là Bluetooth, **không phải** tay robot |
+| Xem dữ liệu Rerun | **đã cài** 2026-12-10: `lerobot[viz]` → `rerun-sdk 0.33.1` (cho `--display_data=true`). Không bật khi đang dò trễ vì làm chậm vòng lặp |
+| Ghi / đọc video | `av 15.1` (PyAV, có sẵn bộ mã AV1 `libsvtav1`, H.264) mà `lerobot-record` dùng để nén video; `opencv 5.1` đọc camera. **Không cần cài ffmpeg riêng** |
+| GPU | GTX 1650, `torch.cuda.is_available()` = True (chạy policy / train nhỏ) |
+| Camera | `lerobot-find-cameras opencv` chạy được, thấy 2 camera 640x480 (camera laptop + webcam USB đang cắm qua hub) |
+| conda | **Không cần.** Tài liệu LeRobot dùng conda chỉ để có Python riêng; ở đây `D:/vla/venv-lerobot` (venv) làm đúng việc đó |
+
+Kiểm lại cả bộ trong 10 giây (in OK / MISS từng gói):
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -c "import lerobot, serial, rustypot, cv2, av, rerun, torch; print('OK', lerobot.__version__, torch.cuda.is_available())"
+```
+
+Driver USB: bo điều khiển servo SO-101 thường dùng chip CH343/CH340; Windows 11 tự nhận thành `USB-SERIAL CH34x (COMx)` hoặc
+`USB Serial Device (COMx)`. Nếu Device Manager hiện dấu vàng, cài driver CH343 từ trang WCH.
+
+## 1. Mở môi trường (mỗi lần mở PowerShell)
+
+```powershell
+D:\vla\venv-lerobot\Scripts\Activate.ps1
+```
+
+```powershell
+$env:PYTHONUTF8 = "1"
+```
+
+Dòng thứ hai **bắt buộc** trên máy này: console Windows đang dùng bảng mã cp1258, thiếu nó thì `lerobot-record --help` và các lệnh in ký
+tự đặc biệt bị sập `UnicodeEncodeError` (đã gặp 2026-12-10). Muốn đặt vĩnh viễn: `setx PYTHONUTF8 1` rồi mở PowerShell mới.
+
+Nếu PowerShell chặn script: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` một lần, hoặc gọi thẳng `D:\vla\venv-lerobot\Scripts\lerobot-teleoperate.exe ...`.
+Lệnh `python -m sim_engine...` phải đứng ở thư mục `VLA` (cha của `sim-engine`).
+
+## 2. Cắm dây và nguồn (kiểm trước khi chạy lệnh)
+
+| | Follower | Leader |
+|---|---|---|
+| Động cơ | 6 x STS3215, tỉ số **1/345** | ID1 1/191, ID2 1/345, ID3 1/191, ID4-6 1/147 |
+| Nguồn | **12 V** (bản 12 V, nên ≥ 5 A) hoặc 7,4 V tùy bản động cơ | **5 V** |
+
+- Bản 5/7,4 V và bản 12 V **không thay nhau được**. Sai nguồn: đèn động cơ nhấp nháy, lỗi timeout, tay yếu.
+- Đèn đỏ trên động cơ: sáng đều từ kẹp tới đế là dây ổn; một con tắt = dây 3 chân lỏng; **nhấp nháy = động cơ đang báo lỗi**
+  (quá tải hoặc sai điện áp).
+- Cắm nguồn trước, cắm USB sau. Đặt tay ở tư thế nghỉ, bàn trống trong tầm với.
+
+### 2b. Cổng USB của laptop này (HP Victus 16-e0xxx, AMD) và cách cắm
+
+Máy có 4 cổng dữ liệu, đều USB 3.2 Gen 1 (5 Gbps): **trái** 1 USB-A (Sleep & Charge, sạc được khi tắt máy) + 1 USB-C (có DisplayPort);
+**phải** 2 USB-A. Windows thấy hai bộ điều khiển USB AMD riêng: một bộ lo cổng USB-C cùng camera / Bluetooth trong máy, bộ kia lo các
+cổng USB-A.
+
+Mỗi thứ cần gì:
+
+| Thiết bị | Băng thông | Ghi chú |
+|---|---|---|
+| Bo servo leader, bo servo follower | Rất nhỏ (serial 1 Mbps) | Động cơ lấy điện từ **bộ nguồn riêng**, USB chỉ nuôi chip CH34x: qua hub được |
+| Camera cổ tay, camera góc rộng | Lớn: mỗi camera 640x480 @ 30 fps khoảng 70-150 Mbps (USB 2.0) | Hai camera chung một đường USB 2.0 dễ lỗi "không mở được camera" / rớt khung |
+| Chuột | Không đáng kể | Có thể dùng chuột Bluetooth để đỡ một cổng |
+
+Cách cắm đề xuất (mỗi camera một cổng riêng của laptop, phần nhẹ dồn vào hub):
+
+| Cổng | Cắm |
+|---|---|
+| Phải 1 (USB-A) | **Camera cổ tay** |
+| Phải 2 (USB-A) | **Hub**: bo leader + bo follower + chuột |
+| Trái (USB-A) | **Camera góc rộng** |
+| Trái (USB-C) | Để trống, hoặc thêm camera / hub thứ hai qua đầu chuyển USB-C → A |
+
+- Hub rời: được. Nên dùng hub **USB 3.0 có nguồn riêng** (adapter) nếu cắm cả camera vào; hub không nguồn chỉ nên cắm hai bo servo và
+  chuột. Tránh cắm cả hai camera vào cùng một hub USB 2.0.
+- Hub đang cắm trên máy (có webcam "WEBCAM", thiết bị "TP35 Pro", chuột / bàn phím) dùng tiếp được cho chuột + hai bo servo.
+- Nếu `lerobot-teleoperate` báo lỗi timeout / đọc chậm khi qua hub: cắm thẳng bo **follower** vào cổng laptop (đổi chỗ với camera góc rộng).
+- Cả hai camera cắm vào **laptop** (máy chạy LeRobot), **không** cắm vào bo servo: bo servo chỉ có đường dây động cơ. Dây camera cổ tay
+  chạy dọc tay follower, chừa đủ chùng ở khớp vai / khuỷu để không bị kéo khi tay xoay.
+- Driver: bo servo SO-101 thường dùng chip CH343 (Windows 11 nhận sẵn thành `USB Serial Device (COMx)`) hoặc CH340 (Windows Update tự cài
+  khi có mạng; offline thì cần bộ cài `CH341SER.EXE` của WCH). Máy hiện **chưa có** driver CH34x trong kho driver.
+
+## 3. Lần đầu trên laptop này
+
+**3.1 Tìm cổng** (làm cho từng tay; lệnh bảo rút USB rồi Enter):
+
+```powershell
+lerobot-find-port
+```
+
+Ghi lại, ví dụ follower `COM5`, leader `COM6`. Cổng có thể đổi khi cắm sang lỗ USB khác: cắm cố định mỗi tay một lỗ.
+Lệnh không có tham số. Nó liệt kê cổng, bảo rút cáp USB của tay cần tìm rồi Enter, cổng vừa biến mất chính là cổng của tay đó.
+
+**3.2 ID động cơ**: tay đã cài ID 1-6 thì **bỏ qua** `lerobot-setup-motors` (lệnh này bắt cắm từng động cơ một). Kiểm nhanh bằng
+`check_real_arms info` (mục 5): đọc đủ 6 động cơ là ID ổn.
+
+**3.3 Hiệu chuẩn** — `id` là tên file hiệu chuẩn, phải dùng **cùng id ở mọi lệnh** sau này:
+
+```powershell
+lerobot-calibrate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower
+```
+
+```powershell
+lerobot-calibrate --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader
+```
+
+| Tham số | Nghĩa | Giá trị dùng ở đây |
+|---|---|---|
+| `--robot.type` / `--teleop.type` | Loại thiết bị. `robot` = tay **bị điều khiển** (follower), `teleop` = tay **người cầm** (leader) | `so101_follower`, `so101_leader` |
+| `--robot.port` / `--teleop.port` | Cổng COM tìm ở 3.1 | `COM5`, `COM6` |
+| `--robot.id` / `--teleop.id` | Tên file hiệu chuẩn `<id>.json`. Đổi id = LeRobot coi là tay khác, bắt hiệu chuẩn lại | `my_follower`, `my_leader` |
+| `--robot.calibration_dir` (tuỳ chọn) | Thư mục chứa file hiệu chuẩn, mặc định thư mục cache bên dưới | để mặc định |
+
+Trình tự (mã `record_calibration`): đặt **mọi khớp ở giữa dải** (tư thế như hình in ra) → Enter → xoay **từng khớp tới tận hai đầu**
+(kể cả kẹp mở hết / khép hết) → Enter. File lưu ở:
+
+- `C:\Users\Admin\.cache\huggingface\lerobot\calibration\robots\so_follower\my_follower.json`
+- `C:\Users\Admin\.cache\huggingface\lerobot\calibration\teleoperators\so_leader\my_leader.json`
+
+Đã hiệu chuẩn ở máy khác: chép hai file json sang đúng hai thư mục trên (giữ tên id). Bản 0.7.0 dùng thư mục `so_follower` / `so_leader`;
+bản LeRobot cũ có thể để ở `so101_follower` / `so101_leader`, nhớ chuyển sang. Khi kết nối, LeRobot hỏi: Enter = ghi file vào động cơ,
+`c` = hiệu chuẩn lại.
+
+## 4. Teleop và các lệnh kiểm tra
+
+**Teleop chuẩn** (60 Hz mặc định):
+
+```powershell
+lerobot-teleoperate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader
+```
+
+Sáu tham số giống hệt lệnh hiệu chuẩn (loại, cổng, id cho từng tay). **id phải trùng id lúc hiệu chuẩn**, sai id thì LeRobot không tìm
+thấy file và bắt hiệu chuẩn lại.
+
+**Teleop bớt trễ** (tăng độ cứng bám vị trí; mặc định LeRobot là P=16, D=32 để tay đỡ rung):
+
+```powershell
+lerobot-teleoperate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.position_p_coefficient=24 --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader
+```
+
+Thử 24 rồi 32. Rung/giật thì hạ lại hoặc tăng `--robot.position_d_coefficient`.
+
+Toàn bộ cờ hữu ích của `lerobot-teleoperate` (đã đối chiếu `SOFollowerConfig` và `--help` bản 0.7.0):
+
+| Cờ | Mặc định | Nghĩa | Khi nào đổi |
+|---|---|---|---|
+| `--fps` | 60 | Số vòng đọc leader → ghi follower mỗi giây (giới hạn trên, máy chậm thì thấp hơn) | Giữ 60. Hạ 30 nếu USB báo lỗi đọc liên tục |
+| `--teleop_time_s` | không giới hạn | Tự dừng sau N giây | Đo có thời gian, ví dụ `30` |
+| `--display_data` | false | Mở Rerun xem camera và số liệu (cần gói `lerobot[viz]`) | Chỉ khi cần nhìn, vì làm chậm vòng lặp |
+| `--robot.position_p_coefficient` | 16 | Hệ số P của bộ điều khiển vị trí trong động cơ: lệch 1 đơn vị thì đẩy mạnh bao nhiêu. Cao = bám sát, ít trễ, dễ rung | 24 hoặc 32 khi follower chậm |
+| `--robot.position_d_coefficient` | 32 | Hệ số D: hãm theo tốc độ, chống vọt và rung | Tăng khi P cao bị rung |
+| `--robot.position_i_coefficient` | 0 | Hệ số I: bù sai số kéo dài (ví dụ do trọng lực) | Để 0; bật dễ dao động |
+| `--robot.max_relative_target` | không | Mỗi lệnh chỉ được lệch tối đa N độ so với vị trí đang đọc. An toàn hơn nhưng **thêm một lần đọc mỗi vòng** nên trễ hơn | Lần đầu thử tay lạ: `5`. Teleop bình thường: bỏ |
+| `--robot.disable_torque_on_disconnect` | true | Ngắt lực khi thoát lệnh (tay sẽ rơi xuống) | Giữ true; đỡ tay trước khi Ctrl+C |
+| `--robot.use_degrees` | true | Góc khớp tính bằng **độ, lấy giữa dải hiệu chuẩn làm 0**. false = thang -100..100 | Giữ true (dataset cũ của LeRobot có thể dùng false) |
+| `--robot.num_read_retries` | 2 | Số lần đọc lại khi gói tin động cơ hỏng | Tăng lên 4 nếu hay gặp `Incorrect status packet` |
+
+**Đo giới hạn khớp thật** (di leader, follower đi theo, in min/max):
+
+```powershell
+lerobot-find-joint-limits --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader
+```
+
+Cùng sáu tham số như teleop, thêm `--teleop_time_s` (mặc định **30 giây**, hết giờ tự in kết quả). Trong 30 giây đó đưa leader tới
+hết dải từng khớp. Kết quả là góc min/max **follower thật sự tới được**, dùng để so với dải hiệu chuẩn (lỗi 6.2).
+
+**Camera** (sau này ghi dataset): `lerobot-find-cameras opencv` liệt kê camera và lưu ảnh thử. Tham số `opencv` là loại camera
+(webcam USB thường); số thứ tự camera nó in ra chính là `index_or_path` dùng ở mục 7. Lệnh lưu ảnh vào `outputs/captured_images/` của
+**thư mục đang đứng**: chạy ở `D:\vla` để ảnh không rơi vào OneDrive. Camera laptop cũng chiếm một số (hôm nay có 0 và 1); cắm thêm hay
+rút camera thì số thứ tự đổi, nên mỗi lần đổi dây phải chạy lại và mở ảnh xem số nào là cổ tay, số nào là góc rộng.
+
+## 5. Script chẩn đoán `check_real_arms` (viết cho lỗi trễ / bật về)
+
+Đứng ở `VLA`, dùng Python của venv LeRobot:
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms info --port COM5
+```
+
+In mỗi động cơ: vị trí, `Min/Max_Position_Limit` trong EEPROM, **điện áp** (0,1 V), nhiệt, tải, **cờ lỗi** (`VOLT`, `OVERLOAD`,
+`CURRENT`, `TEMP`), P/I/D, gia tốc. Không bật lực, không ghi gì. Chạy cho cả leader (COM6).
+
+Tham số duy nhất `--port`: cổng COM của tay cần đọc.
+
+Mỗi dòng in ra là một thanh ghi, mỗi cột một động cơ (số thô, chưa đổi đơn vị). Các dòng cần nhìn:
+
+| Thanh ghi | Đơn vị | Bình thường |
+|---|---|---|
+| `Present_Position` | bước encoder 0-4095 (4096 bước = 360°) | Nằm giữa `Min_Position_Limit` và `Max_Position_Limit` |
+| `Min/Max_Position_Limit` | bước encoder, ghi lúc hiệu chuẩn | Dải gần bằng hành trình cơ khí của khớp |
+| `Homing_Offset` | bước encoder | Khác 0 sau hiệu chuẩn |
+| `Present_Voltage` | 0,1 V (121 = 12,1 V) | Follower 12 V: 115-126 lúc nghỉ; leader 5 V: 48-52 |
+| `Present_Temperature` | °C | < 50 |
+| `Present_Load` | 0-1000, bit 10 là chiều | Gần 0 khi không bật lực |
+| `Status` | cờ lỗi (dòng cuối in thành chữ `VOLT`, `OVERLOAD`...) | 0 |
+| `P/I/D_Coefficient` | hệ số bộ điều khiển vị trí | Follower sau khi LeRobot kết nối: 16 / 0 / 32 |
+| `Max_Torque_Limit`, `Overload_Torque`, `Protection_Current` | ngưỡng bảo vệ quá tải | LeRobot hạ riêng cho kẹp (500 / 25 / 250) |
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms ranges --leader-id my_leader --follower-id my_follower
+```
+
+So dải hiệu chuẩn hai tay theo độ; báo khớp nào leader đi xa hơn giới hạn follower.
+`--leader-id` / `--follower-id`: id hiệu chuẩn (đọc file json, không cần cắm tay). Khớp có chênh lệch > 2° được đánh dấu.
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms probe --leader-port COM6 --follower-port COM5 --leader-id my_leader --follower-id my_follower --seconds 30 --log D:/vla/real_arm/probe_p16.csv
+```
+
+Teleop 30 giây có đo: mỗi khớp in sai số follower so với leader (độ), điện áp, tải, cờ lỗi, `LIM` khi lệnh vượt giới hạn follower.
+Cuối cùng in nhịp thực (Hz) và sai số lớn nhất. Trong lúc chạy, **duỗi leader hết cỡ vài lần**. Chạy lại với `--p 24` và `--p 32` để so.
+
+| Tham số | Mặc định | Nghĩa |
+|---|---|---|
+| `--leader-port`, `--follower-port` | bắt buộc | Cổng COM hai tay |
+| `--leader-id`, `--follower-id` | bắt buộc | id hiệu chuẩn, giống lệnh teleop |
+| `--seconds` | 30 | Thời gian đo |
+| `--fps` | 60 | Nhịp vòng teleop mong muốn (so với nhịp thực in cuối) |
+| `--p`, `--d` | 16, 32 | P và D ghi vào follower trước khi đo, cùng nghĩa với `--robot.position_p/d_coefficient` |
+| `--max-rel` | không | Như `--robot.max_relative_target` (độ) |
+| `--diag-every` | 6 | Đọc điện áp/tải/cờ mỗi N vòng. Nhỏ = thấy nhanh hơn nhưng vòng lặp chậm đi |
+| `--log` | không | Ghi mỗi vòng một dòng CSV (thời gian, góc hai tay, sai số, điện áp, tải, cờ) để vẽ lại sau |
+
+## 6. Hai lỗi đang gặp: nguyên nhân có thể và cách xác định
+
+Cơ chế trong mã 0.7.0 (chế độ độ, mặc định): leader đọc góc = (vị trí thô − **giữa dải leader**) đổi ra độ; follower nhận đích =
+**giữa dải follower** + góc đó. Phần mềm **không cắt** góc; động cơ follower tự kẹp đích trong `Min/Max_Position_Limit` đã ghi lúc hiệu
+chuẩn. Kẹp (gripper) dùng thang 0-100 % riêng từng tay nên không lệch kiểu này.
+
+### 6.1 Follower chậm hơn leader
+
+| Nguyên nhân | Cách xác định | Cách sửa |
+|---|---|---|
+| P mặc định thấp (16) | `probe`: sai số lớn, không cờ lỗi; thử `--p 24/32` thấy giảm | `--robot.position_p_coefficient=24` hoặc `32` |
+| Nguồn follower yếu / sai loại | `info`: điện áp nghỉ thấp hơn danh định; `probe`: điện áp sụt khi tay chạy nhanh | Nguồn 12 V đủ dòng (≥ 5 A), dây nguồn ngắn chắc |
+| Vòng lặp chậm | `probe` in nhịp thực < 50 Hz | Tắt `--display_data`, bỏ `--robot.max_relative_target`, cắm thẳng USB (không qua hub), cắm sạc laptop |
+| Lắp nhầm động cơ leader (1/147, 1/191) vào follower | Khớp đó yếu, sụt khi mang tải; nhìn nhãn tỉ số trên thân | Follower phải toàn 1/345 |
+
+Một chút trễ là bình thường: follower đi theo bằng bộ điều khiển vị trí, luôn trễ vài chục ms so với tay người.
+
+### 6.2 Leader duỗi hết, follower thiếu một chút rồi quay về chỗ cũ
+
+Hai cơ chế có thể chồng nhau, `probe` phân biệt được:
+
+1. **Dải hiệu chuẩn lệch** → follower dừng ở giới hạn EEPROM trước khi leader hết ("thiếu một xíu"). Dấu hiệu: `ranges` báo khớp thiếu
+   > 2 độ, `probe` hiện `LIM`. Sửa: hiệu chuẩn lại **cả hai** tay trên máy này, tư thế giữa giống nhau, quét hết dải từng khớp.
+2. **Động cơ tự ngắt lực do quá tải** → tay rơi / bật về. Duỗi hết là lúc `shoulder_lift` và `elbow_flex` gánh mô-men trọng lực lớn
+   nhất; nếu khớp còn bị ép vào chặn cơ khí (đích nằm ngoài chỗ tay thật tới được) thì động cơ đẩy mãi, chạm ngưỡng bảo vệ quá tải và
+   nhả lực. Dấu hiệu: `probe` hiện `OVERLOAD` hoặc `VOLT`/`CURRENT` đúng lúc đó, tải gần ±1000, đèn động cơ nhấp nháy. Sửa: nguồn đúng
+   và đủ dòng; hiệu chuẩn sao cho giới hạn follower không vượt chặn cơ khí; tránh giữ tay duỗi thẳng lâu.
+
+Ghi lại kết quả `ranges` và `probe` (file CSV) vào mục 9 rồi mới chọn cách sửa; đừng đổi nhiều thứ một lúc.
+
+## 7. Ghi dataset (sau khi teleop ổn)
+
+```powershell
+lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ front: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=<hf_user>/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false
+```
+
+Hai camera (cổ tay + góc rộng; thay `1`, `2` bằng số `lerobot-find-cameras` in ra):
+
+```powershell
+lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ wrist: {type: opencv, index_or_path: 1, width: 640, height: 480, fps: 30}, front: {type: opencv, index_or_path: 2, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=local/so101_real_test --dataset.root=D:/vla/datasets/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false --dataset.no_stamp=true
+```
+
+`--dataset.root` đặt dataset ở ổ D (không vào OneDrive); `--dataset.no_stamp=true` giữ nguyên tên, không gắn ngày giờ.
+
+Phím khi ghi: mũi tên phải = kết thúc ván sớm, mũi tên trái = ghi lại ván, Esc = dừng.
+
+| Cờ | Mặc định (0.7.0) | Nghĩa |
+|---|---|---|
+| `--robot.cameras` | không camera | Từ điển camera gắn vào follower. Mỗi camera: tên (thành khoá `observation.images.<tên>` trong dataset), `type: opencv`, `index_or_path` (số từ `lerobot-find-cameras`), `width`, `height`, `fps`. Tên camera phải trùng tên policy mong đợi khi train/chạy |
+| `--dataset.repo_id` | bắt buộc | Tên dataset dạng `<tài khoản HF>/<tên>`. **Bị tự gắn thêm ngày giờ** (`..._20261211_093000`) trừ khi có `--dataset.no_stamp=true` |
+| `--dataset.single_task` | bắt buộc | Câu mô tả nhiệm vụ, lưu vào mọi khung hình; SmolVLA dùng câu này làm lệnh ngôn ngữ |
+| `--dataset.num_episodes` | 50 | Số ván cần ghi |
+| `--dataset.episode_time_s` | 60 | Thời gian tối đa một ván (giây); mũi tên phải để kết thúc sớm |
+| `--dataset.reset_time_s` | 60 | Thời gian dọn lại bàn giữa hai ván (không ghi) |
+| `--dataset.fps` | 30 | Nhịp ghi khung hình; nên bằng `fps` camera |
+| `--dataset.root` | `~/.cache/huggingface/lerobot/<repo_id>` | Thư mục lưu. Trên máy này nên đặt `D:/vla/datasets/<tên>` cho ổ C khỏi đầy |
+| `--dataset.push_to_hub` | **true** | Đẩy lên Hugging Face khi xong. Đặt false khi thử |
+| `--dataset.private` | theo tổ chức | true = dataset riêng tư trên Hub |
+| `--dataset.video` | true | Nén ảnh thành MP4 (nhẹ hơn PNG nhiều lần) |
+| `--dataset.no_stamp` | false | true = giữ nguyên `repo_id`, không gắn ngày giờ |
+| `--resume` | false | Ghi tiếp vào dataset đã có (cùng `repo_id` đầy đủ, kể cả phần ngày giờ) |
+| `--display_data` | false | Xem camera bằng Rerun khi ghi |
+| `--play_sounds` | true | Đọc to trạng thái (bắt đầu ván, dọn bàn) |
+
+Phát lại một ván lên follower để kiểm dữ liệu: `lerobot-replay` với cùng `--robot.*` và `--dataset.repo_id=... --dataset.episode=0`
+(số thứ tự ván, tính từ 0).
+
+Khác biệt với dữ liệu sim: state/action tay thật tính bằng **độ** (và kẹp 0-100), còn sim dùng radian và action [-1, 1]
+(`learning/sim_setup.py`). Muốn chạy checkpoint sim lên tay thật phải viết lớp đổi đơn vị và kiểm chiều từng khớp (xem
+`chuan_bi_tay_that.md` mục 2.3).
+
+## 7b. Điều khiển tay thật từ Studio (màn "Tay thật")
+
+Studio không nói chuyện trực tiếp với động cơ (venv của Studio không có LeRobot). Một **cầu nối** chạy trong venv LeRobot giữ kết nối
+follower và chạy vòng điều khiển 30 Hz; Studio chuyển tiếp lệnh `/studio/real/*` tới nó.
+
+```text
+Trình duyệt (màn Tay thật) -> Studio :8770 /studio/real/* -> cầu nối :8781 (venv LeRobot) -> SO101Follower -> động cơ
+                                  |  tính tư thế 3D bằng MuJoCo (bản sao riêng, không đụng cảnh Lab)
+```
+
+**Chạy** (hai cửa sổ PowerShell, đứng ở thư mục `VLA`, nhớ `$env:PYTHONUTF8 = "1"`). **Không** chạy cùng lúc với `lerobot-teleoperate`
+hay `check_real_arms` vì chúng tranh nhau cổng COM:
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.real_bridge
+```
+
+```powershell
+C:\Users\Admin\.venvs\sim-engine\Scripts\python.exe -m sim_engine.studio
+```
+
+Mở Studio → mục **Tay thật**. Màn này cho biết chế độ: cầu nối chạy `--fake` thì có khung tím "Giả lập: không điều khiển động cơ
+nào" và nút **Kết nối tay giả**; không có `--fake` thì nút là **Kết nối tay thật**. Muốn đổi chế độ: Ctrl+C cầu nối rồi chạy lại.
+
+Cắm USB của follower: Studio quét cổng mỗi 2 giây (qua cầu nối, chỉ liệt kê, không mở cổng), báo "Vừa cắm COM5 (QinHeng CH34x)" và tự
+chọn cổng đó. Leader và follower dùng cùng loại chip nên **cắm từng tay một** để biết cổng nào là follower. Đang nối mà cổng biến mất
+thì báo "Mất cổng ...: USB bị rút hoặc mất nguồn". Nhập id hiệu chuẩn (`my_follower`) → **Kết nối tay thật**.
+
+| Tham số cầu nối | Mặc định | Nghĩa |
+|---|---|---|
+| `--port` | 8781 | Cổng HTTP của cầu nối (chỉ nghe 127.0.0.1). Đổi thì đặt biến `SIM_REAL_BRIDGE=http://127.0.0.1:<cổng>` trước khi chạy Studio |
+| `--fake` | tắt | Tay giả trong bộ nhớ, giới hạn khớp lấy từ MJCF; không cần phần cứng |
+| `--max-step` | 2.0 | Độ tối đa mỗi khớp đi được trong một nhịp 30 Hz (2 = 60°/giây). Đổi được trên Studio (thẻ Tinh chỉnh) |
+
+Giới hạn thanh trượt lấy từ **file hiệu chuẩn của tay** (nửa dải hiệu chuẩn mỗi phía, trừ 3° chừa an toàn; kẹp 0-100). Chế độ
+`--fake` lấy từ `range` khớp trong MJCF (ví dụ xoay đế ±107°). Chưa kết nối thì thanh bị khoá, không còn dải đoán ±170° như bản đầu.
+
+| Nút | Tác dụng |
+|---|---|
+| **DỪNG KHẨN** (hoặc phím **Esc**) | Tắt lực mọi động cơ ngay, xoá đích. Tay không có phanh nên **sẽ rơi**: để tay ở tư thế thấp, tay kia sẵn sàng đỡ |
+| Bật lực | Bật lại lực sau dừng khẩn; đích = vị trí hiện tại nên không giật |
+| Về Home | Đi về **tư thế lúc kết nối** (không đoán góc home của tay thật) |
+| Giữ nguyên | Đích = vị trí hiện tại, vẫn giữ lực |
+| Thanh trượt | Đặt góc đích từng khớp (đơn vị LeRobot: độ, kẹp 0-100). Tay đi tới đó tối đa `--max-step` độ mỗi nhịp (mặc định 2 = 60 độ/giây) |
+| Ngắt | Tắt lực và đóng cổng |
+
+Cột phải có ba thẻ:
+
+| Thẻ | Nội dung |
+|---|---|
+| Góc khớp | Thật / Đích / Home (độ LeRobot) và Sim (sau khi đổi đơn vị) |
+| Động cơ | Tải (% mô-men tối đa, dấu = chiều), nhiệt độ, điện áp từng động cơ, đọc 2 lần/giây. Dòng vàng: tải > 70 % hoặc > 55 °C; đỏ: động cơ báo lỗi trong thanh ghi `Status` (điện áp, cảm biến góc, quá nhiệt, quá dòng, quá tải) |
+| Tinh chỉnh | Tốc độ tối đa (°/giây) đổi ngay. P, D, I, gia tốc, mô-men tối đa cho một khớp hoặc cả 6 |
+
+Thông số tinh chỉnh:
+
+| Ô | Thanh ghi | Dải | LeRobot đặt | Ý nghĩa |
+|---|---|---|---|---|
+| P (độ cứng) | `P_Coefficient` | 0-254 | 16 | Cao: bám đích nhanh, dễ rung. Thấp: mềm, dễ lệch khi mang tải |
+| D (giảm rung) | `D_Coefficient` | 0-254 | 32 | Hãm vọt lố, rung quanh đích |
+| I (bù lệch) | `I_Coefficient` | 0-254 | 0 | Bù sai lệch tĩnh lâu dài |
+| Gia tốc | `Acceleration` | 0-254 | 254 | Đơn vị 100 bước/s²; 0 = không giới hạn. Thấp: khởi động / dừng êm |
+| Mô-men tối đa | `Max_Torque_Limit` | 0-1000 | 1000, kẹp 500 | Đơn vị 0,1 %. Hạ để kẹp không bóp quá tay, động cơ không quá tải |
+
+- Năm thanh ghi này nằm trong EEPROM của STS3215: động cơ chỉ cho ghi khi **đã tắt lực**. Hạ tay xuống thấp → Dừng khẩn (Esc) →
+  sửa → **Ghi vào động cơ** → Bật lực. Tốc độ thì đổi được lúc đang giữ lực.
+- `lerobot` đặt lại P / I / D mặc định mỗi lần kết nối (`configure()`), nên cầu nối lưu phần đã chỉnh theo id vào
+  `~/.cache/sim_engine/real_tuning/<id>.json` và tự ghi lại sau khi kết nối. **Về mặc định LeRobot** xoá file đó.
+- Chỉnh ở đây chỉ ảnh hưởng cầu nối. `lerobot-teleoperate` / `lerobot-record` vẫn dùng PID mặc định (hoặc `--robot.position_p_coefficient`, `--robot.position_d_coefficient`).
+
+An toàn đã có trong cầu nối:
+
+- Lúc kết nối, ghi `Goal_Position` = vị trí hiện tại **trước** khi bật lực (`connect()` gốc của LeRobot bật lực trong `configure()` khi
+  thanh ghi đích có thể còn giá trị cũ, làm tay giật).
+- Giới hạn bước mỗi nhịp, kẹp đích trong dải hiệu chuẩn trừ 3°, chỉ nhận POST JSON từ máy này, từ chối trang web lạ (Origin khác localhost).
+- Thiếu file hiệu chuẩn, sai cổng, mất kết nối: báo lỗi lên màn hình, không đoán.
+
+Lần đầu với tay thật: đặt tốc độ 30 °/giây ở thẻ Tinh chỉnh (hoặc `--max-step 1`), kéo từng khớp một đoạn nhỏ, thử Esc trước khi làm gì khác.
+
+**Hình 3D và cột "Sim" chưa đúng chiều.** LeRobot tính độ từ giữa dải hiệu chuẩn, sim tính từ số 0 của MJCF. Đổi đơn vị nằm ở một chỗ
+(`sim_engine/real_units.py`) với chiều và độ lệch trong `config.REAL_JOINT_SIGN`, `config.REAL_JOINT_OFFSET_DEG`,
+`config.REAL_GRIPPER_*`; hiện là giá trị tạm. Cách đo: đặt tay thật ở 3-4 tư thế dễ nhận (gập nghỉ, duỗi thẳng ngang, khuỷu 90°), xem
+hình 3D: khớp nào quay ngược thì đổi dấu, lệch đều thì sửa độ lệch, ghi số và ngày vào `config.py` và mục 9. Chỉ khi khớp đúng mới dùng
+được IK của sim hay policy học từ sim cho tay thật.
+
+Giai đoạn sau (chưa làm): gõ câu lệnh → policy (SmolVLA fine-tune trên demo thật) sinh góc khớp → cầu nối. Cầu nối đã nhận đích dạng
+`{joints}` nên policy chỉ cần gửi vào cùng cổng.
+
+## 8. Thứ tự làm ngày mai
+
+Không cần tải gì thêm (mục 0). Mỗi bước có lệnh ở mục tương ứng.
+
+1. Mở PowerShell, đứng ở `D:\vla`, bật môi trường + `$env:PYTHONUTF8 = "1"` (mục 1). Kiểm gói bằng lệnh 10 giây ở mục 0.
+2. Nối nguồn đúng loại cho từng tay, nhìn đèn (mục 2). Cắm USB theo bảng 2b: **từng bo một**, mỗi lần chạy `lerobot-find-port` để biết
+   COM nào là leader, COM nào là follower. Device Manager phải hiện `USB Serial Device` / `USB-SERIAL CH34x`; dấu vàng = thiếu driver.
+3. `check_real_arms info` cho từng tay: đủ 6 động cơ, điện áp đúng, không cờ lỗi (mục 5).
+4. `lerobot-calibrate` hai tay (mục 3), rồi `check_real_arms ranges`.
+5. `lerobot-teleoperate` (mục 4). Muốn nhìn số liệu: thêm `--display_data=true` (Rerun đã cài). Nếu follower trễ: `check_real_arms probe`
+   với `--p 16`, `24`, `32`, ghi CSV (mục 5-6).
+6. Đóng teleop (giải phóng cổng COM). Chạy cầu nối + Studio (mục 7b). Màn Tay thật: chọn cổng follower (Studio tự chọn khi vừa cắm),
+   thẻ Tinh chỉnh đặt tốc độ 30 °/s, kết nối, thẻ Động cơ phải có số đủ 6 khớp. Kéo từng khớp, thử Esc. Đo chiều từng khớp.
+7. Cắm hai camera theo 2b, `lerobot-find-cameras opencv` (ở `D:\vla`), xem ảnh để biết số. Thử `lerobot-record` 2-3 ván ngắn (mục 7).
+8. Ghi kết quả vào mục 9.
+
+## 9. Nhật ký đo trên tay thật
+
+| Ngày | Việc | Kết quả |
+|---|---|---|
+| | | |

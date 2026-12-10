@@ -42,6 +42,8 @@ learning/
     dagger.py, merge_datasets.py   # một vòng DAgger (AI lái, thầy sửa), gộp dataset
     eval_policy.py             # chấm trên 774 seed, gộp nhiều checkpoint (trung bình action), ghi replay
     push_dataset.py            # đẩy dataset lên Hugging Face
+    check_real_arms.py         # chẩn đoán hai tay SO-101 thật: info / ranges / probe; docs/so_tay_lerobot_tay_that.md
+    real_bridge.py             # cầu nối Studio <-> follower thật (LeRobot), 127.0.0.1:8781, --fake để thử; đổi đơn vị ở real_units.py
     camera_variants.py         # hai góc camera rear (A cũ, B mới), SIM_REAR_CAM=a|b, thư mục riêng theo góc; docs/nhat_ky_thi_nghiem.md
     mini_local.ipynb, mini_smolvla.ipynb   # bản thu nhỏ ACT / SmolVLA chạy ở nhà ~5 phút, chú thích từng dòng
     colab/so101_act_colab.ipynb    # chạy thật trên Colab (ghi, train, DAgger, chấm, SmolVLA, đẩy HF)
@@ -67,6 +69,12 @@ Chạy song song nhiều phần ghi demo / DAgger: phần k dùng `--seed-start 
 - Nhiều agent có thể sửa cùng lúc: trước khi commit xem `git diff`, chỉ stage phần của mình (lọc hunk), không commit bản build lẫn việc dở
   của người khác.
 - Commit nhỏ theo từng tính năng, push lên `my-work`. Không thêm dòng Co-Authored-By.
+- Tài liệu và báo cáo có hai bản: `docs/<tên>.md` là bản gốc cho agent, `docs/html/<tên>.html` là HTML thuần viết tay cho người đọc
+  (dùng chung `report.css`, `report.js`; không framework, không công cụ render). Sửa md trước, cập nhật HTML **trong cùng lượt**; md mới
+  viết cho người đọc phải kèm HTML. Studio (màn Hướng dẫn) tự hiện bản HTML khi có file cùng tên. Ngoại lệ: `guide_vi.md` giữ Markdown vì
+  Studio dựng sơ đồ G6 / biểu đồ G2 tương tác từ khối mermaid trong đó.
+- Màu giao diện lấy từ bộ token `web/joint-lab/src/studio/tokens.css` (`--c-*`, primary xanh lá); `docs/html/report.css` dùng cùng giá trị.
+  Không viết mã hex rời trong CSS; đổi màu thì sửa token ở cả hai file.
 
 ## Tham khảo
 

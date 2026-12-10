@@ -1,5 +1,7 @@
 # Chuẩn bị chạy ACT trên tay SO-101 thật (sim sang thật)
 
+Cắm hai tay, hiệu chuẩn, teleop, lệnh kiểm tra và chẩn đoán trễ: xem [`so_tay_lerobot_tay_that.md`](so_tay_lerobot_tay_that.md).
+
 Danh sách kiểm trước khi đưa checkpoint ACT (camera `rear` + cổ tay, `act_bbv2_recover_*`) lên tay thật. Phần "Đã biết từ mã" lấy từ `config.py`, `learning/sim_setup.py` và `assets/`; phần "Cần đo / quyết định" **chưa có số liệu**, phải làm trên tay thật. Chưa có thử nghiệm trên tay thật nào (báo cáo AI mục 8, điểm 12).
 
 ## 1. Đã biết từ mã (phía mô phỏng)

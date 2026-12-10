@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sổ tay LeRobot: hai tay SO-101 thật</title>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Mục lục">
+  <strong>Mục lục</strong>
+  <ol>
+    <li><a href="#cai-san">0. Đã cài sẵn</a></li>
+    <li><a href="#moi-truong">1. Mở môi trường</a></li>
+    <li><a href="#cam-day">2. Cắm dây và nguồn</a></li>
+    <li><a href="#lan-dau">3. Lần đầu trên laptop</a></li>
+    <li><a href="#teleop">4. Teleop và kiểm tra</a></li>
+    <li><a href="#check">5. Script check_real_arms</a></li>
+    <li><a href="#hai-loi">6. Hai lỗi đang gặp</a></li>
+    <li><a href="#record">7. Ghi dataset</a></li>
+    <li><a href="#studio">7b. Studio: màn Tay thật</a></li>
+    <li><a href="#thu-tu">8. Thứ tự làm</a></li>
+    <li><a href="#nhat-ky">9. Nhật ký đo</a></li>
+  </ol>
+  <button class="theme-toggle" type="button">Đổi sáng / tối</button>
+</nav>
+
+<main>
+<header>
+  <h1>Sổ tay LeRobot: hai tay SO-101 thật trên laptop này</h1>
+  <p>Cắm leader + follower vào laptop Windows, kiểm tra từng tay, teleop, rồi ghi dataset. Mọi lệnh đã đối chiếu với
+  <b>LeRobot 0.7.0</b> trong <code>D:/vla/venv-lerobot</code> (mã <code>lerobot/robots/so_follower</code>,
+  <code>lerobot/motors/motors_bus.py</code>) và tài liệu <a href="https://huggingface.co/docs/lerobot/so101">SO-101</a> chính thức.</p>
+  <p class="source">Bản gốc: <code>docs/so_tay_lerobot_tay_that.md</code> · cập nhật 2026-12-10 · phần mô phỏng (camera, ACT) xem
+  <code>docs/chuan_bi_tay_that.md</code></p>
+</header>
+
+<h2 id="cai-san">0. Đã cài sẵn trên máy (2026-12-10)</h2>
+<div class="table-wrap"><table>
+<tr><th>Thứ</th><th>Trạng thái</th></tr>
+<tr><td>Python 3.12 + LeRobot 0.7.0 + torch 2.14 CUDA</td><td>Có sẵn trong <code>D:/vla/venv-lerobot</code></td></tr>
+<tr><td>Driver động cơ Feetech</td><td><b>Mới cài</b> bằng lệnh dưới, thêm <code>rustypot 1.16.0</code>, <code>pyserial 3.5</code>,
+<code>deepdiff 8.6.2</code>, <code>pynput 1.8.2</code> (+ <code>orderly-set</code>, <code>six</code>). Không đổi gói nào khác.</td></tr>
+<tr><td>Lệnh CLI</td><td><code>lerobot-find-port</code>, <code>lerobot-setup-motors</code>, <code>lerobot-calibrate</code>,
+<code>lerobot-teleoperate</code>, <code>lerobot-find-joint-limits</code>, <code>lerobot-find-cameras</code>, <code>lerobot-record</code>,
+<code>lerobot-replay</code>, <code>lerobot-rollout</code> trong <code>D:/vla/venv-lerobot/Scripts</code></td></tr>
+<tr><td>Script chẩn đoán</td><td><code>learning/check_real_arms.py</code> (mục 5)</td></tr>
+<tr><td>File hiệu chuẩn</td><td><b>Chưa có</b> (<code>~/.cache/huggingface/lerobot/calibration</code> trống). Hiệu chuẩn lại hoặc chép từ máy cũ (mục 3).</td></tr>
+<tr><td>Cổng COM hiện có</td><td>COM3, COM4 là Bluetooth, <b>không phải</b> tay robot</td></tr>
+<tr><td>Xem dữ liệu Rerun</td><td><b>Đã cài</b> 2026-12-10: <code>lerobot[viz]</code> → <code>rerun-sdk 0.33.1</code> (cho <code>--display_data=true</code>). Không bật khi đang dò trễ</td></tr>
+<tr><td>Ghi / đọc video</td><td><code>av 15.1</code> (PyAV, có bộ mã AV1 <code>libsvtav1</code>, H.264) mà <code>lerobot-record</code> dùng để nén video; <code>opencv 5.1</code> đọc camera. <b>Không cần cài ffmpeg riêng</b></td></tr>
+<tr><td>GPU</td><td>GTX 1650, CUDA dùng được (chạy policy / train nhỏ)</td></tr>
+<tr><td>Camera</td><td><code>lerobot-find-cameras opencv</code> chạy được, thấy 2 camera 640x480 (camera laptop + webcam USB đang cắm qua hub)</td></tr>
+<tr><td>conda</td><td><b>Không cần.</b> LeRobot dùng conda chỉ để có Python riêng; <code>D:/vla/venv-lerobot</code> (venv) làm đúng việc đó</td></tr>
+</table></div>
+<div class="cmd"><pre><code>uv pip install --python D:/vla/venv-lerobot/Scripts/python.exe "lerobot[feetech,hardware]==0.7.0"</code></pre></div>
+<p>Kiểm lại cả bộ trong 10 giây:</p>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\python.exe -c "import lerobot, serial, rustypot, cv2, av, rerun, torch; print('OK', lerobot.__version__, torch.cuda.is_available())"</code></pre></div>
+
+<h2 id="moi-truong">1. Mở môi trường (mỗi lần mở PowerShell)</h2>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\Activate.ps1</code></pre></div>
+<div class="cmd"><pre><code>$env:PYTHONUTF8 = "1"</code></pre></div>
+<div class="warn"><p>Dòng thứ hai <b>bắt buộc</b> trên máy này: console Windows dùng bảng mã cp1258, thiếu nó thì <code>lerobot-record --help</code>
+và các lệnh in ký tự đặc biệt sập <code>UnicodeEncodeError</code> (đã gặp 2026-12-10). Đặt vĩnh viễn: <code>setx PYTHONUTF8 1</code> rồi mở PowerShell mới.</p></div>
+<p>PowerShell chặn script: chạy <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> một lần, hoặc gọi thẳng
+<code>D:\vla\venv-lerobot\Scripts\lerobot-teleoperate.exe ...</code>. Lệnh <code>python -m sim_engine...</code> phải đứng ở thư mục
+<code>VLA</code> (cha của <code>sim-engine</code>).</p>
+
+<h2 id="cam-day">2. Cắm dây và nguồn (kiểm trước khi chạy lệnh)</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>Follower</th><th>Leader</th></tr>
+<tr><td>Động cơ</td><td>6 × STS3215, tỉ số <b>1/345</b></td><td>ID1 1/191, ID2 1/345, ID3 1/191, ID4-6 1/147</td></tr>
+<tr><td>Nguồn</td><td><b>12 V</b> (bản 12 V, nên ≥ 5 A) hoặc 7,4 V tuỳ bản động cơ</td><td><b>5 V</b></td></tr>
+</table></div>
+<ul>
+  <li>Bản 5/7,4 V và bản 12 V <b>không thay nhau được</b>. Sai nguồn: đèn động cơ nhấp nháy, lỗi timeout, tay yếu.</li>
+  <li>Đèn đỏ trên động cơ: sáng đều từ kẹp tới đế là dây ổn; một con tắt = dây 3 chân lỏng; <b>nhấp nháy = động cơ đang báo lỗi</b> (quá tải hoặc sai điện áp).</li>
+  <li>Cắm nguồn trước, USB sau. Đặt tay ở tư thế nghỉ, bàn trống trong tầm với.</li>
+</ul>
+
+<h3 id="cong-usb">2b. Cổng USB của laptop này (HP Victus 16-e0xxx, AMD) và cách cắm</h3>
+<p>Máy có 4 cổng dữ liệu, đều USB 3.2 Gen 1 (5 Gbps): <b>trái</b> 1 USB-A (Sleep &amp; Charge) + 1 USB-C (có DisplayPort); <b>phải</b> 2 USB-A.
+Windows thấy hai bộ điều khiển USB AMD riêng: một bộ lo cổng USB-C cùng camera / Bluetooth trong máy, bộ kia lo các cổng USB-A.</p>
+<div class="table-wrap"><table>
+<tr><th>Thiết bị</th><th>Băng thông</th><th>Ghi chú</th></tr>
+<tr><td>Bo servo leader, follower</td><td>Rất nhỏ (serial 1 Mbps)</td><td>Động cơ lấy điện từ <b>bộ nguồn riêng</b>, USB chỉ nuôi chip CH34x: qua hub được</td></tr>
+<tr><td>Camera cổ tay, góc rộng</td><td>Lớn: mỗi camera 640x480 @ 30 fps khoảng 70-150 Mbps (USB 2.0)</td><td>Hai camera chung một đường USB 2.0 dễ lỗi "không mở được camera" / rớt khung</td></tr>
+<tr><td>Chuột</td><td>Không đáng kể</td><td>Có thể dùng chuột Bluetooth để đỡ một cổng</td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>Cổng</th><th>Cắm</th></tr>
+<tr><td>Phải 1 (USB-A)</td><td><b>Camera cổ tay</b></td></tr>
+<tr><td>Phải 2 (USB-A)</td><td><b>Hub</b>: bo leader + bo follower + chuột</td></tr>
+<tr><td>Trái (USB-A)</td><td><b>Camera góc rộng</b></td></tr>
+<tr><td>Trái (USB-C)</td><td>Để trống, hoặc thêm camera / hub thứ hai qua đầu chuyển USB-C → A</td></tr>
+</table></div>
+<ul>
+  <li>Hub rời: được. Nên dùng hub <b>USB 3.0 có nguồn riêng</b> nếu cắm cả camera; hub không nguồn chỉ nên cắm hai bo servo và chuột.
+  Tránh cắm cả hai camera vào cùng một hub USB 2.0.</li>
+  <li>Hub đang cắm trên máy (có webcam "WEBCAM", "TP35 Pro", chuột / bàn phím) dùng tiếp được cho chuột + hai bo servo.</li>
+  <li>Nếu <code>lerobot-teleoperate</code> báo timeout / đọc chậm khi qua hub: cắm thẳng bo <b>follower</b> vào cổng laptop (đổi chỗ với camera góc rộng).</li>
+  <li>Cả hai camera cắm vào <b>laptop</b> (máy chạy LeRobot), <b>không</b> cắm vào bo servo: bo servo chỉ có đường dây động cơ. Dây camera cổ tay
+  chạy dọc tay follower, chừa đủ chùng ở vai / khuỷu.</li>
+  <li>Driver: bo servo thường dùng chip CH343 (Windows 11 nhận sẵn thành <code>USB Serial Device (COMx)</code>) hoặc CH340 (Windows Update tự cài
+  khi có mạng; offline cần bộ cài <code>CH341SER.EXE</code> của WCH). Máy hiện <b>chưa có</b> driver CH34x trong kho driver.</li>
+</ul>
+
+<h2 id="lan-dau">3. Lần đầu trên laptop này</h2>
+<h3>3.1 Tìm cổng (từng tay)</h3>
+<div class="cmd"><pre><code>lerobot-find-port</code></pre></div>
+<p>Lệnh không có tham số. Nó liệt kê cổng, bảo rút cáp USB của tay cần tìm rồi Enter; cổng vừa biến mất là cổng của tay đó. Ghi lại,
+ví dụ follower <code>COM5</code>, leader <code>COM6</code>. Cổng có thể đổi khi cắm lỗ USB khác: cắm cố định mỗi tay một lỗ.</p>
+<h3>3.2 ID động cơ</h3>
+<p>Tay đã cài ID 1-6 thì <b>bỏ qua</b> <code>lerobot-setup-motors</code> (lệnh này bắt cắm từng động cơ một). Kiểm nhanh bằng
+<code>check_real_arms info</code> (mục 5): đọc đủ 6 động cơ là ID ổn.</p>
+<h3>3.3 Hiệu chuẩn</h3>
+<p><code>id</code> là tên file hiệu chuẩn, phải dùng <b>cùng id ở mọi lệnh</b> sau này.</p>
+<div class="cmd"><pre><code>lerobot-calibrate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower</code></pre></div>
+<div class="cmd"><pre><code>lerobot-calibrate --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader</code></pre></div>
+<div class="table-wrap"><table>
+<tr><th>Tham số</th><th>Nghĩa</th><th>Giá trị dùng ở đây</th></tr>
+<tr><td><code>--robot.type</code> / <code>--teleop.type</code></td><td>Loại thiết bị. <code>robot</code> = tay <b>bị điều khiển</b> (follower), <code>teleop</code> = tay <b>người cầm</b> (leader)</td><td><code>so101_follower</code>, <code>so101_leader</code></td></tr>
+<tr><td><code>--robot.port</code> / <code>--teleop.port</code></td><td>Cổng COM tìm ở 3.1</td><td><code>COM5</code>, <code>COM6</code></td></tr>
+<tr><td><code>--robot.id</code> / <code>--teleop.id</code></td><td>Tên file hiệu chuẩn <code>&lt;id&gt;.json</code>. Đổi id = LeRobot coi là tay khác, bắt hiệu chuẩn lại</td><td><code>my_follower</code>, <code>my_leader</code></td></tr>
+<tr><td><code>--robot.calibration_dir</code></td><td>Tuỳ chọn. Thư mục chứa file hiệu chuẩn, mặc định thư mục cache bên dưới</td><td>để mặc định</td></tr>
+</table></div>
+<ol class="steps">
+  <li>Đặt <b>mọi khớp ở giữa dải</b> (tư thế như hình in ra) → Enter.</li>
+  <li>Xoay <b>từng khớp tới tận hai đầu</b> (kể cả kẹp mở hết / khép hết) → Enter.</li>
+  <li>File lưu ở <code>C:\Users\Admin\.cache\huggingface\lerobot\calibration\robots\so_follower\my_follower.json</code> và
+  <code>...\teleoperators\so_leader\my_leader.json</code>.</li>
+</ol>
+<p>Đã hiệu chuẩn ở máy khác: chép hai file json sang đúng hai thư mục trên (giữ tên id). Bản 0.7.0 dùng thư mục <code>so_follower</code> /
+<code>so_leader</code>; bản cũ có thể là <code>so101_follower</code> / <code>so101_leader</code>, nhớ chuyển sang. Khi kết nối, LeRobot hỏi:
+Enter = ghi file vào động cơ, <code>c</code> = hiệu chuẩn lại.</p>
+
+<h2 id="teleop">4. Teleop và các lệnh kiểm tra</h2>
+<h3>Teleop chuẩn (60 Hz)</h3>
+<div class="cmd"><pre><code>lerobot-teleoperate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader</code></pre></div>
+<p>Sáu tham số giống lệnh hiệu chuẩn (loại, cổng, id cho từng tay). <b>id phải trùng id lúc hiệu chuẩn</b>, sai id thì LeRobot không tìm thấy file và bắt hiệu chuẩn lại.</p>
+<h3>Teleop bớt trễ</h3>
+<p>Tăng độ cứng bám vị trí; mặc định LeRobot P=16, D=32 để tay đỡ rung.</p>
+<div class="cmd"><pre><code>lerobot-teleoperate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.position_p_coefficient=24 --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader</code></pre></div>
+<p>Thử 24 rồi 32. Rung/giật thì hạ lại hoặc tăng <code>--robot.position_d_coefficient</code>.</p>
+<h3>Mọi cờ hữu ích của lerobot-teleoperate</h3>
+<p class="source">Đối chiếu <code>SOFollowerConfig</code> và <code>--help</code> bản 0.7.0.</p>
+<div class="table-wrap"><table>
+<tr><th>Cờ</th><th>Mặc định</th><th>Nghĩa</th><th>Khi nào đổi</th></tr>
+<tr><td><code>--fps</code></td><td class="num">60</td><td>Số vòng đọc leader → ghi follower mỗi giây (giới hạn trên, máy chậm thì thấp hơn)</td><td>Giữ 60. Hạ 30 nếu USB báo lỗi đọc liên tục</td></tr>
+<tr><td><code>--teleop_time_s</code></td><td>không giới hạn</td><td>Tự dừng sau N giây</td><td>Đo có thời gian, ví dụ <code>30</code></td></tr>
+<tr><td><code>--display_data</code></td><td>false</td><td>Mở Rerun xem camera và số liệu (cần <code>lerobot[viz]</code>)</td><td>Chỉ khi cần nhìn, vì làm chậm vòng lặp</td></tr>
+<tr><td><code>--robot.position_p_coefficient</code></td><td class="num">16</td><td>Hệ số P của bộ điều khiển vị trí trong động cơ: lệch 1 đơn vị thì đẩy mạnh bao nhiêu. Cao = bám sát, ít trễ, dễ rung</td><td>24 hoặc 32 khi follower chậm</td></tr>
+<tr><td><code>--robot.position_d_coefficient</code></td><td class="num">32</td><td>Hệ số D: hãm theo tốc độ, chống vọt và rung</td><td>Tăng khi P cao bị rung</td></tr>
+<tr><td><code>--robot.position_i_coefficient</code></td><td class="num">0</td><td>Hệ số I: bù sai số kéo dài (ví dụ do trọng lực)</td><td>Để 0; bật dễ dao động</td></tr>
+<tr><td><code>--robot.max_relative_target</code></td><td>không</td><td>Mỗi lệnh chỉ lệch tối đa N độ so với vị trí đang đọc. An toàn hơn nhưng <b>thêm một lần đọc mỗi vòng</b> nên trễ hơn</td><td>Lần đầu thử tay lạ: <code>5</code>. Teleop thường: bỏ</td></tr>
+<tr><td><code>--robot.disable_torque_on_disconnect</code></td><td>true</td><td>Ngắt lực khi thoát lệnh (tay sẽ rơi)</td><td>Giữ true; đỡ tay trước khi Ctrl+C</td></tr>
+<tr><td><code>--robot.use_degrees</code></td><td>true</td><td>Góc khớp tính bằng <b>độ, lấy giữa dải hiệu chuẩn làm 0</b>. false = thang -100..100</td><td>Giữ true (dataset cũ có thể dùng false)</td></tr>
+<tr><td><code>--robot.num_read_retries</code></td><td class="num">2</td><td>Số lần đọc lại khi gói tin động cơ hỏng</td><td>Tăng 4 nếu hay gặp <code>Incorrect status packet</code></td></tr>
+</table></div>
+<h3>Đo giới hạn khớp thật</h3>
+<div class="cmd"><pre><code>lerobot-find-joint-limits --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader</code></pre></div>
+<p>Cùng sáu tham số như teleop, thêm <code>--teleop_time_s</code> (mặc định <b>30 giây</b>, hết giờ tự in kết quả). Trong 30 giây đó đưa
+leader tới hết dải từng khớp. Kết quả là góc min/max <b>follower thật sự tới được</b>, để so với dải hiệu chuẩn (lỗi 6.2).</p>
+<h3>Camera</h3>
+<div class="cmd"><pre><code>lerobot-find-cameras opencv</code></pre></div>
+<p>Liệt kê camera và lưu ảnh thử. <code>opencv</code> là loại camera (webcam USB thường); số thứ tự camera in ra là <code>index_or_path</code> dùng ở mục 7.
+Ảnh lưu vào <code>outputs/captured_images/</code> của <b>thư mục đang đứng</b>: chạy ở <code>D:\vla</code> để ảnh không rơi vào OneDrive. Camera laptop cũng
+chiếm một số (hôm nay có 0 và 1); cắm / rút camera thì số đổi, nên mỗi lần đổi dây chạy lại và mở ảnh xem số nào là cổ tay, số nào là góc rộng.</p>
+
+<h2 id="check">5. Script chẩn đoán check_real_arms</h2>
+<p>Viết cho lỗi trễ / bật về. Đứng ở <code>VLA</code>, dùng Python của venv LeRobot.</p>
+<h3>info: đọc thanh ghi, không bật lực</h3>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms info --port COM5</code></pre></div>
+<p>Tham số duy nhất <code>--port</code>. Không bật lực, không ghi gì. Chạy cho cả leader (COM6). Mỗi dòng là một thanh ghi, mỗi cột một động cơ (số thô):</p>
+<div class="table-wrap"><table>
+<tr><th>Thanh ghi</th><th>Đơn vị</th><th>Bình thường</th></tr>
+<tr><td><code>Present_Position</code></td><td>bước encoder 0-4095 (4096 bước = 360°)</td><td>Giữa <code>Min_Position_Limit</code> và <code>Max_Position_Limit</code></td></tr>
+<tr><td><code>Min/Max_Position_Limit</code></td><td>bước encoder, ghi lúc hiệu chuẩn</td><td>Dải gần bằng hành trình cơ khí khớp</td></tr>
+<tr><td><code>Homing_Offset</code></td><td>bước encoder</td><td>Khác 0 sau hiệu chuẩn</td></tr>
+<tr><td><code>Present_Voltage</code></td><td>0,1 V (121 = 12,1 V)</td><td>Follower 12 V: 115-126 lúc nghỉ; leader 5 V: 48-52</td></tr>
+<tr><td><code>Present_Temperature</code></td><td>°C</td><td>&lt; 50</td></tr>
+<tr><td><code>Present_Load</code></td><td>0-1000, bit 10 là chiều</td><td>Gần 0 khi không bật lực</td></tr>
+<tr><td><code>Status</code></td><td>cờ lỗi (dòng cuối in thành chữ <code>VOLT</code>, <code>OVERLOAD</code>…)</td><td>0</td></tr>
+<tr><td><code>P/I/D_Coefficient</code></td><td>hệ số bộ điều khiển vị trí</td><td>Follower sau khi LeRobot kết nối: 16 / 0 / 32</td></tr>
+<tr><td><code>Max_Torque_Limit</code>, <code>Overload_Torque</code>, <code>Protection_Current</code></td><td>ngưỡng bảo vệ quá tải</td><td>LeRobot hạ riêng cho kẹp (500 / 25 / 250)</td></tr>
+</table></div>
+<h3>ranges: so dải hiệu chuẩn hai tay</h3>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms ranges --leader-id my_leader --follower-id my_follower</code></pre></div>
+<p><code>--leader-id</code> / <code>--follower-id</code>: id hiệu chuẩn (đọc file json, không cần cắm tay). Báo khớp nào leader đi xa hơn giới hạn follower; chênh &gt; 2° được đánh dấu.</p>
+<h3>probe: teleop có đo</h3>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms probe --leader-port COM6 --follower-port COM5 --leader-id my_leader --follower-id my_follower --seconds 30 --log D:/vla/real_arm/probe_p16.csv</code></pre></div>
+<p>Mỗi khớp in sai số follower so với leader (độ), điện áp, tải, cờ lỗi, <code>LIM</code> khi lệnh vượt giới hạn follower. Cuối cùng in nhịp
+thực (Hz) và sai số lớn nhất. Trong lúc chạy, <b>duỗi leader hết cỡ vài lần</b>. Chạy lại với <code>--p 24</code> và <code>--p 32</code> để so.</p>
+<div class="table-wrap"><table>
+<tr><th>Tham số</th><th>Mặc định</th><th>Nghĩa</th></tr>
+<tr><td><code>--leader-port</code>, <code>--follower-port</code></td><td>bắt buộc</td><td>Cổng COM hai tay</td></tr>
+<tr><td><code>--leader-id</code>, <code>--follower-id</code></td><td>bắt buộc</td><td>id hiệu chuẩn, giống lệnh teleop</td></tr>
+<tr><td><code>--seconds</code></td><td class="num">30</td><td>Thời gian đo</td></tr>
+<tr><td><code>--fps</code></td><td class="num">60</td><td>Nhịp vòng teleop mong muốn (so với nhịp thực in cuối)</td></tr>
+<tr><td><code>--p</code>, <code>--d</code></td><td class="num">16, 32</td><td>P và D ghi vào follower trước khi đo, cùng nghĩa <code>--robot.position_p/d_coefficient</code></td></tr>
+<tr><td><code>--max-rel</code></td><td>không</td><td>Như <code>--robot.max_relative_target</code> (độ)</td></tr>
+<tr><td><code>--diag-every</code></td><td class="num">6</td><td>Đọc điện áp/tải/cờ mỗi N vòng. Nhỏ = thấy nhanh hơn nhưng vòng lặp chậm đi</td></tr>
+<tr><td><code>--log</code></td><td>không</td><td>Ghi mỗi vòng một dòng CSV để vẽ lại sau</td></tr>
+</table></div>
+
+<h2 id="hai-loi">6. Hai lỗi đang gặp: nguyên nhân và cách xác định</h2>
+<div class="note"><p>Cơ chế trong mã 0.7.0 (chế độ độ, mặc định): leader đọc góc = (vị trí thô − <b>giữa dải leader</b>) đổi ra độ; follower nhận đích =
+<b>giữa dải follower</b> + góc đó. Phần mềm <b>không cắt</b> góc; động cơ follower tự kẹp đích trong <code>Min/Max_Position_Limit</code> ghi lúc
+hiệu chuẩn. Kẹp dùng thang 0-100 % riêng từng tay nên không lệch kiểu này.</p></div>
+<h3>6.1 Follower chậm hơn leader</h3>
+<div class="table-wrap"><table>
+<tr><th>Nguyên nhân</th><th>Cách xác định</th><th>Cách sửa</th></tr>
+<tr><td>P mặc định thấp (16)</td><td><code>probe</code>: sai số lớn, không cờ lỗi; thử <code>--p 24/32</code> thấy giảm</td><td><code>--robot.position_p_coefficient=24</code> hoặc <code>32</code></td></tr>
+<tr><td>Nguồn follower yếu / sai loại</td><td><code>info</code>: điện áp nghỉ thấp hơn danh định; <code>probe</code>: điện áp sụt khi tay chạy nhanh</td><td>Nguồn 12 V đủ dòng (≥ 5 A), dây nguồn ngắn chắc</td></tr>
+<tr><td>Vòng lặp chậm</td><td><code>probe</code> in nhịp thực &lt; 50 Hz</td><td>Tắt <code>--display_data</code>, bỏ <code>--robot.max_relative_target</code>, cắm thẳng USB (không hub), cắm sạc laptop</td></tr>
+<tr><td>Lắp nhầm động cơ leader (1/147, 1/191) vào follower</td><td>Khớp đó yếu, sụt khi mang tải; xem nhãn tỉ số trên thân</td><td>Follower phải toàn 1/345</td></tr>
+</table></div>
+<p>Một chút trễ là bình thường: follower đi theo bằng bộ điều khiển vị trí, luôn trễ vài chục ms so với tay người.</p>
+<h3>6.2 Leader duỗi hết, follower thiếu một chút rồi quay về chỗ cũ</h3>
+<p>Hai cơ chế có thể chồng nhau, <code>probe</code> phân biệt được:</p>
+<ol class="steps">
+  <li><b>Dải hiệu chuẩn lệch</b> → follower dừng ở giới hạn EEPROM trước khi leader hết ("thiếu một xíu"). Dấu hiệu: <code>ranges</code> báo
+  khớp thiếu &gt; 2°, <code>probe</code> hiện <code>LIM</code>. Sửa: hiệu chuẩn lại <b>cả hai</b> tay trên máy này, tư thế giữa giống nhau, quét hết dải từng khớp.</li>
+  <li><b>Động cơ tự ngắt lực do quá tải</b> → tay rơi / bật về. Duỗi hết là lúc <code>shoulder_lift</code> và <code>elbow_flex</code> gánh
+  mô-men trọng lực lớn nhất; nếu khớp còn bị ép vào chặn cơ khí thì động cơ đẩy mãi, chạm ngưỡng bảo vệ và nhả lực. Dấu hiệu:
+  <code>probe</code> hiện <code>OVERLOAD</code> hoặc <code>VOLT</code>/<code>CURRENT</code> đúng lúc đó, tải gần ±1000, đèn nhấp nháy. Sửa:
+  nguồn đúng, đủ dòng; hiệu chuẩn sao cho giới hạn follower không vượt chặn cơ khí; tránh giữ tay duỗi thẳng lâu.</li>
+</ol>
+<p>Ghi kết quả <code>ranges</code> và <code>probe</code> (CSV) vào mục 9 rồi mới chọn cách sửa; đừng đổi nhiều thứ một lúc.</p>
+
+<h2 id="record">7. Ghi dataset (sau khi teleop ổn)</h2>
+<div class="cmd"><pre><code>lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ front: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=&lt;hf_user&gt;/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false</code></pre></div>
+<p>Hai camera (cổ tay + góc rộng; thay <code>1</code>, <code>2</code> bằng số <code>lerobot-find-cameras</code> in ra):</p>
+<div class="cmd"><pre><code>lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ wrist: {type: opencv, index_or_path: 1, width: 640, height: 480, fps: 30}, front: {type: opencv, index_or_path: 2, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=local/so101_real_test --dataset.root=D:/vla/datasets/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false --dataset.no_stamp=true</code></pre></div>
+<p><code>--dataset.root</code> đặt dataset ở ổ D (không vào OneDrive); <code>--dataset.no_stamp=true</code> giữ nguyên tên, không gắn ngày giờ.</p>
+<p>Phím khi ghi: mũi tên phải = kết thúc ván sớm, mũi tên trái = ghi lại ván, Esc = dừng.</p>
+<div class="warn"><p>Hai mặc định dễ bất ngờ: <code>--dataset.push_to_hub</code> là <b>true</b> (tự đẩy lên Hugging Face), và <code>repo_id</code>
+<b>bị gắn thêm ngày giờ</b> (<code>so101_real_test_20261211_093000</code>) trừ khi thêm <code>--dataset.no_stamp=true</code>.</p></div>
+<div class="table-wrap"><table>
+<tr><th>Cờ</th><th>Mặc định (0.7.0)</th><th>Nghĩa</th></tr>
+<tr><td><code>--robot.cameras</code></td><td>không camera</td><td>Từ điển camera gắn vào follower. Mỗi camera: tên (thành khoá <code>observation.images.&lt;tên&gt;</code>), <code>type: opencv</code>, <code>index_or_path</code>, <code>width</code>, <code>height</code>, <code>fps</code>. Tên phải trùng tên policy mong đợi khi train/chạy</td></tr>
+<tr><td><code>--dataset.repo_id</code></td><td>bắt buộc</td><td>Tên dataset <code>&lt;tài khoản HF&gt;/&lt;tên&gt;</code>, bị gắn ngày giờ (xem trên)</td></tr>
+<tr><td><code>--dataset.single_task</code></td><td>bắt buộc</td><td>Câu mô tả nhiệm vụ, lưu vào mọi khung; SmolVLA dùng làm lệnh ngôn ngữ</td></tr>
+<tr><td><code>--dataset.num_episodes</code></td><td class="num">50</td><td>Số ván cần ghi</td></tr>
+<tr><td><code>--dataset.episode_time_s</code></td><td class="num">60</td><td>Thời gian tối đa một ván (giây)</td></tr>
+<tr><td><code>--dataset.reset_time_s</code></td><td class="num">60</td><td>Thời gian dọn bàn giữa hai ván (không ghi)</td></tr>
+<tr><td><code>--dataset.fps</code></td><td class="num">30</td><td>Nhịp ghi khung hình; nên bằng fps camera</td></tr>
+<tr><td><code>--dataset.root</code></td><td><code>~/.cache/huggingface/lerobot/&lt;repo_id&gt;</code></td><td>Thư mục lưu. Máy này nên đặt <code>D:/vla/datasets/&lt;tên&gt;</code> cho ổ C khỏi đầy</td></tr>
+<tr><td><code>--dataset.push_to_hub</code></td><td><b>true</b></td><td>Đẩy lên Hub khi xong. Đặt false khi thử</td></tr>
+<tr><td><code>--dataset.private</code></td><td>theo tổ chức</td><td>true = dataset riêng tư trên Hub</td></tr>
+<tr><td><code>--dataset.video</code></td><td>true</td><td>Nén ảnh thành MP4 (nhẹ hơn PNG nhiều lần)</td></tr>
+<tr><td><code>--dataset.no_stamp</code></td><td>false</td><td>true = giữ nguyên <code>repo_id</code></td></tr>
+<tr><td><code>--resume</code></td><td>false</td><td>Ghi tiếp vào dataset đã có (cùng <code>repo_id</code> đầy đủ, kể cả phần ngày giờ)</td></tr>
+<tr><td><code>--display_data</code></td><td>false</td><td>Xem camera bằng Rerun khi ghi</td></tr>
+<tr><td><code>--play_sounds</code></td><td>true</td><td>Đọc to trạng thái (bắt đầu ván, dọn bàn)</td></tr>
+</table></div>
+<p>Phát lại một ván lên follower để kiểm dữ liệu: <code>lerobot-replay</code> với cùng <code>--robot.*</code> và
+<code>--dataset.repo_id=... --dataset.episode=0</code> (số thứ tự ván, từ 0).</p>
+<p>Khác với dữ liệu sim: state/action tay thật tính bằng <b>độ</b> (và kẹp 0-100), sim dùng radian và action [-1, 1]
+(<code>learning/sim_setup.py</code>). Chạy checkpoint sim lên tay thật cần lớp đổi đơn vị và kiểm chiều từng khớp
+(<code>chuan_bi_tay_that.md</code> mục 2.3).</p>
+
+<h2 id="studio">7b. Điều khiển tay thật từ Studio (màn "Tay thật")</h2>
+<p>Studio không nói chuyện trực tiếp với động cơ (venv Studio không có LeRobot). Một <b>cầu nối</b> chạy trong venv LeRobot giữ kết nối
+follower và chạy vòng điều khiển 30 Hz; Studio chuyển tiếp lệnh <code>/studio/real/*</code> tới nó.</p>
+<div class="flow">Trình duyệt (màn Tay thật) -> Studio :8770 /studio/real/* -> cầu nối :8781 (venv LeRobot) -> SO101Follower -> động cơ
+                                  |  tính tư thế 3D bằng MuJoCo (bản sao riêng, không đụng cảnh Lab)</div>
+<p>Chạy hai cửa sổ PowerShell, đứng ở <code>VLA</code>, nhớ <code>$env:PYTHONUTF8 = "1"</code>.</p>
+<div class="danger"><p><b>Không</b> chạy cùng lúc với <code>lerobot-teleoperate</code> hay <code>check_real_arms</code>: chúng tranh nhau cổng COM.</p></div>
+<div class="cmd"><pre><code>D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.real_bridge</code></pre></div>
+<div class="cmd"><pre><code>C:\Users\Admin\.venvs\sim-engine\Scripts\python.exe -m sim_engine.studio</code></pre></div>
+<p>Mở Studio → <b>Tay thật</b>. Màn này cho biết chế độ: cầu nối chạy <code>--fake</code> thì có khung tím "Giả lập: không điều khiển
+động cơ nào" và nút <b>Kết nối tay giả</b>; không có <code>--fake</code> thì nút là <b>Kết nối tay thật</b>. Đổi chế độ: Ctrl+C cầu nối rồi chạy lại.</p>
+<p>Cắm USB của follower: Studio quét cổng mỗi 2 giây (qua cầu nối, chỉ liệt kê, không mở cổng), báo "Vừa cắm COM5 (QinHeng CH34x)" và tự
+chọn cổng đó. Leader và follower cùng loại chip nên <b>cắm từng tay một</b> để biết cổng nào là follower. Đang nối mà cổng biến mất thì
+báo "Mất cổng ...". Nhập id hiệu chuẩn (<code>my_follower</code>) → <b>Kết nối tay thật</b>.</p>
+<div class="table-wrap"><table>
+<tr><th>Tham số cầu nối</th><th>Mặc định</th><th>Nghĩa</th></tr>
+<tr><td><code>--port</code></td><td class="num">8781</td><td>Cổng HTTP (chỉ nghe 127.0.0.1). Đổi thì đặt <code>SIM_REAL_BRIDGE=http://127.0.0.1:&lt;cổng&gt;</code> trước khi chạy Studio</td></tr>
+<tr><td><code>--fake</code></td><td>tắt</td><td>Tay giả trong bộ nhớ, giới hạn khớp lấy từ MJCF; không cần phần cứng</td></tr>
+<tr><td><code>--max-step</code></td><td class="num">2.0</td><td>Độ tối đa mỗi khớp đi trong một nhịp 30 Hz (2 = 60°/giây). Đổi được trên Studio (thẻ Tinh chỉnh)</td></tr>
+</table></div>
+<p>Giới hạn thanh trượt lấy từ <b>file hiệu chuẩn của tay</b> (nửa dải hiệu chuẩn mỗi phía, trừ 3° chừa an toàn; kẹp 0-100). Chế độ
+<code>--fake</code> lấy từ <code>range</code> khớp trong MJCF (ví dụ xoay đế ±107°). Chưa kết nối thì thanh bị khoá.</p>
+<div class="table-wrap"><table>
+<tr><th>Nút</th><th>Tác dụng</th></tr>
+<tr><td><b>DỪNG KHẨN</b> (phím <b>Esc</b>)</td><td>Tắt lực mọi động cơ ngay, xoá đích. Tay không có phanh nên <b>sẽ rơi</b>: để tay ở tư thế thấp, tay kia sẵn sàng đỡ</td></tr>
+<tr><td>Bật lực</td><td>Bật lại lực sau dừng khẩn; đích = vị trí hiện tại nên không giật</td></tr>
+<tr><td>Về Home</td><td>Đi về <b>tư thế lúc kết nối</b> (không đoán góc home của tay thật)</td></tr>
+<tr><td>Giữ nguyên</td><td>Đích = vị trí hiện tại, vẫn giữ lực</td></tr>
+<tr><td>Thanh trượt</td><td>Góc đích từng khớp (độ LeRobot, kẹp 0-100). Tay đi tới đó tối đa <code>--max-step</code> độ mỗi nhịp</td></tr>
+<tr><td>Ngắt</td><td>Tắt lực và đóng cổng</td></tr>
+</table></div>
+<p>Cột phải có ba thẻ:</p>
+<div class="table-wrap"><table>
+<tr><th>Thẻ</th><th>Nội dung</th></tr>
+<tr><td>Góc khớp</td><td>Thật / Đích / Home (độ LeRobot) và Sim (sau khi đổi đơn vị)</td></tr>
+<tr><td>Động cơ</td><td>Tải (% mô-men tối đa, dấu = chiều), nhiệt độ, điện áp từng động cơ, đọc 2 lần/giây. Dòng vàng: tải &gt; 70 % hoặc &gt; 55 °C; đỏ: động cơ báo lỗi trong <code>Status</code> (điện áp, cảm biến góc, quá nhiệt, quá dòng, quá tải)</td></tr>
+<tr><td>Tinh chỉnh</td><td>Tốc độ tối đa (°/giây) đổi ngay. P, D, I, gia tốc, mô-men tối đa cho một khớp hoặc cả 6</td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>Ô</th><th>Thanh ghi</th><th>Dải</th><th>LeRobot đặt</th><th>Ý nghĩa</th></tr>
+<tr><td>P (độ cứng)</td><td><code>P_Coefficient</code></td><td class="num">0-254</td><td class="num">16</td><td>Cao: bám đích nhanh, dễ rung. Thấp: mềm, dễ lệch khi mang tải</td></tr>
+<tr><td>D (giảm rung)</td><td><code>D_Coefficient</code></td><td class="num">0-254</td><td class="num">32</td><td>Hãm vọt lố, rung quanh đích</td></tr>
+<tr><td>I (bù lệch)</td><td><code>I_Coefficient</code></td><td class="num">0-254</td><td class="num">0</td><td>Bù sai lệch tĩnh lâu dài</td></tr>
+<tr><td>Gia tốc</td><td><code>Acceleration</code></td><td class="num">0-254</td><td class="num">254</td><td>Đơn vị 100 bước/s²; 0 = không giới hạn. Thấp: khởi động / dừng êm</td></tr>
+<tr><td>Mô-men tối đa</td><td><code>Max_Torque_Limit</code></td><td class="num">0-1000</td><td class="num">1000, kẹp 500</td><td>Đơn vị 0,1 %. Hạ để kẹp không bóp quá tay, động cơ không quá tải</td></tr>
+</table></div>
+<div class="warn"><p>Năm thanh ghi này nằm trong EEPROM của STS3215: động cơ chỉ cho ghi khi <b>đã tắt lực</b>. Hạ tay xuống thấp → Dừng khẩn (Esc)
+→ sửa → <b>Ghi vào động cơ</b> → Bật lực. Tốc độ thì đổi được lúc đang giữ lực.</p></div>
+<ul>
+  <li><code>lerobot</code> đặt lại P / I / D mặc định mỗi lần kết nối (<code>configure()</code>), nên cầu nối lưu phần đã chỉnh theo id vào
+  <code>~/.cache/sim_engine/real_tuning/&lt;id&gt;.json</code> và tự ghi lại sau khi kết nối. <b>Về mặc định LeRobot</b> xoá file đó.</li>
+  <li>Chỉnh ở đây chỉ ảnh hưởng cầu nối. <code>lerobot-teleoperate</code> / <code>lerobot-record</code> vẫn dùng PID mặc định.</li>
+</ul>
+<p>An toàn đã có trong cầu nối:</p>
+<ul>
+  <li>Lúc kết nối, ghi <code>Goal_Position</code> = vị trí hiện tại <b>trước</b> khi bật lực (<code>connect()</code> gốc bật lực trong
+  <code>configure()</code> khi thanh ghi đích có thể còn giá trị cũ, làm tay giật).</li>
+  <li>Giới hạn bước mỗi nhịp, kẹp đích trong dải hiệu chuẩn trừ 3°, chỉ nhận POST JSON từ máy này, từ chối trang web lạ (Origin khác localhost).</li>
+  <li>Thiếu file hiệu chuẩn, sai cổng, mất kết nối: báo lỗi lên màn hình, không đoán.</li>
+</ul>
+<p>Lần đầu với tay thật: đặt tốc độ 30 °/giây ở thẻ Tinh chỉnh (hoặc <code>--max-step 1</code>), kéo từng khớp một đoạn nhỏ, thử Esc trước khi làm gì khác.</p>
+<div class="warn"><p><b>Hình 3D và cột "Sim" chưa đúng chiều.</b> LeRobot tính độ từ giữa dải hiệu chuẩn, sim tính từ số 0 của MJCF. Đổi đơn vị
+nằm ở <code>sim_engine/real_units.py</code> với <code>config.REAL_JOINT_SIGN</code>, <code>config.REAL_JOINT_OFFSET_DEG</code>,
+<code>config.REAL_GRIPPER_*</code>; hiện là giá trị tạm. Cách đo: đặt tay ở 3-4 tư thế dễ nhận (gập nghỉ, duỗi ngang, khuỷu 90°), khớp
+nào quay ngược thì đổi dấu, lệch đều thì sửa độ lệch, ghi số và ngày vào <code>config.py</code> và mục 9.</p></div>
+<p>Giai đoạn sau (chưa làm): gõ câu lệnh → policy (SmolVLA fine-tune trên demo thật) sinh góc khớp → cầu nối. Cầu nối đã nhận đích dạng
+<code>{joints}</code> nên policy chỉ cần gửi vào cùng cổng.</p>
+
+<h2 id="thu-tu">8. Thứ tự làm ngày mai</h2>
+<p>Không cần tải gì thêm (mục 0).</p>
+<ol class="steps">
+  <li>Mở PowerShell, đứng ở <code>D:\vla</code>, bật môi trường + <code>$env:PYTHONUTF8 = "1"</code> (mục 1). Kiểm gói bằng lệnh 10 giây ở mục 0.</li>
+  <li>Nối nguồn đúng loại, nhìn đèn (mục 2). Cắm USB theo bảng 2b: <b>từng bo một</b>, mỗi lần chạy <code>lerobot-find-port</code> để biết COM
+  nào là leader, COM nào là follower. Device Manager phải hiện <code>USB Serial Device</code> / <code>USB-SERIAL CH34x</code>; dấu vàng = thiếu driver.</li>
+  <li><code>check_real_arms info</code> cho từng tay: đủ 6 động cơ, điện áp đúng, không cờ lỗi (mục 5).</li>
+  <li><code>lerobot-calibrate</code> hai tay (mục 3), rồi <code>check_real_arms ranges</code>.</li>
+  <li><code>lerobot-teleoperate</code> (mục 4); muốn nhìn số liệu thêm <code>--display_data=true</code>. Follower trễ: <code>check_real_arms probe</code> với
+  <code>--p 16</code>, <code>24</code>, <code>32</code>, ghi CSV.</li>
+  <li>Đóng teleop. Chạy cầu nối + Studio (7b). Màn Tay thật: chọn cổng follower, thẻ Tinh chỉnh đặt 30 °/s, kết nối, thẻ Động cơ phải có số
+  đủ 6 khớp. Kéo từng khớp, thử Esc, đo chiều từng khớp.</li>
+  <li>Cắm hai camera theo 2b, <code>lerobot-find-cameras opencv</code> (ở <code>D:\vla</code>), xem ảnh để biết số. Thử <code>lerobot-record</code> 2-3 ván ngắn (mục 7).</li>
+  <li>Ghi kết quả vào mục 9.</li>
+</ol>
+
+<h2 id="nhat-ky">9. Nhật ký đo trên tay thật</h2>
+<p>Ghi vào bản md (<code>docs/so_tay_lerobot_tay_that.md</code> mục 9); bản HTML này sẽ được dựng lại từ đó.</p>
+<div class="table-wrap"><table>
+<tr><th>Ngày</th><th>Việc</th><th>Kết quả</th></tr>
+<tr><td>—</td><td>chưa đo</td><td></td></tr>
+</table></div>
+</main>
+</div>
+<script src="report.js"></script>
+</body>
+</html>

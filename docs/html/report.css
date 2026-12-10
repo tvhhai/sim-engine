@@ -1,0 +1,425 @@
+/* Style chung cho báo cáo HTML trong docs/html. Bản gốc là file .md cùng tên trong docs/; HTML viết tay để người đọc.
+   Không framework, không build: mở thẳng file bằng trình duyệt. Sáng / tối theo hệ thống, có nút đổi tay. */
+/* Bộ màu cùng giá trị với web/joint-lab/src/studio/tokens.css (Studio); sửa một chỗ thì sửa cả hai. */
+:root {
+  color-scheme: light;
+  --bg: #eef2f4;
+  --paper: #ffffff;
+  --ink: #25333e;
+  --muted: #61727f;
+  --line: #d5dfe5;
+  --accent: #167350;
+  --accent-soft: rgb(32 149 106 / 12%);
+  --accent-hover: rgb(32 149 106 / 6%);
+  --code-bg: #edf1f3;
+  --code-ink: #24343d;
+  --pre-bg: #f6f8fa;
+  --warn: #9a5b00;
+  --warn-soft: rgb(154 91 0 / 10%);
+  --danger: #b42318;
+  --danger-soft: rgb(180 35 24 / 9%);
+  --info-soft: rgb(31 95 174 / 9%);
+  --info: #1f5fae;
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111619;
+  --paper: #182026;
+  --ink: #e3e9ee;
+  --muted: #99a8b4;
+  --line: #303b43;
+  --accent: #7ee4be;
+  --accent-soft: rgb(61 211 156 / 14%);
+  --accent-hover: rgb(61 211 156 / 7%);
+  --code-bg: #202b32;
+  --code-ink: #e6edf2;
+  --pre-bg: #151d22;
+  --warn: #dda063;
+  --warn-soft: rgb(221 160 99 / 14%);
+  --danger: #f07167;
+  --danger-soft: rgb(240 113 103 / 14%);
+  --info-soft: rgb(124 180 240 / 14%);
+  --info: #7cb4f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111619;
+    --paper: #182026;
+    --ink: #e3e9ee;
+    --muted: #99a8b4;
+    --line: #303b43;
+    --accent: #7ee4be;
+    --accent-soft: rgb(61 211 156 / 14%);
+    --accent-hover: rgb(61 211 156 / 7%);
+    --code-bg: #202b32;
+    --code-ink: #e6edf2;
+    --pre-bg: #151d22;
+    --warn: #dda063;
+    --warn-soft: rgb(221 160 99 / 14%);
+    --danger: #f07167;
+    --danger-soft: rgb(240 113 103 / 14%);
+    --info-soft: rgb(124 180 240 / 14%);
+    --info: #7cb4f0;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+/* Nhúng trong Studio (?embed=1): Studio điều khiển sáng / tối, bỏ nút đổi */
+.embedded .theme-toggle {
+  display: none;
+}
+.embedded .layout {
+  padding-top: 20px;
+}
+a {
+  color: var(--accent);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 860px);
+  gap: 40px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+nav.toc {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  font-size: 14px;
+}
+nav.toc strong {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+nav.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Mục lục: mục đang đọc có nền primary trong suốt + chữ primary, giống Studio */
+nav.toc a {
+  display: block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.4;
+  transition: color 120ms, background-color 120ms;
+}
+nav.toc a:hover {
+  color: var(--ink);
+  background: var(--accent-hover);
+}
+nav.toc a.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.theme-toggle {
+  display: none;
+}
+.embedded .layout {
+  padding-top: 20px;
+}
+a {
+  color: var(--accent);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 860px);
+  gap: 40px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+nav.toc {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  font-size: 14px;
+}
+nav.toc strong {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+nav.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Mục lục kiểu sách: chữ thuần, mục đang đọc chỉ đậm và đổi sang màu chữ chính (không vạch / nền màu) */
+nav.toc a {
+  display: block;
+  padding: 4px 0;
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.4;
+}
+nav.toc a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+nav.toc a.active {
+  color: var(--ink);
+  font-weight: 600;
+}
+.theme-toggle {
+  margin-top: 16px;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+main header {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 8px;
+}
+main header p {
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+h1 {
+  font-size: 30px;
+  line-height: 1.25;
+  margin: 0;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 22px;
+  margin: 44px 0 12px;
+  padding-top: 8px;
+  text-wrap: balance;
+}
+h3 {
+  font-size: 17px;
+  margin: 28px 0 8px;
+}
+p,
+ul,
+ol {
+  margin: 10px 0;
+}
+li + li {
+  margin-top: 4px;
+}
+/* Code trong câu: nền nhạt, không viền (viền ở mọi chỗ làm trang rối, nhất là trong bảng) */
+code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.86em;
+  color: var(--code-ink);
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.12em 0.38em;
+  overflow-wrap: anywhere;
+}
+.cmd {
+  position: relative;
+  margin: 12px 0;
+}
+.cmd pre {
+  margin: 0;
+  color: var(--code-ink);
+  background: var(--pre-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 56px 12px 14px;
+  overflow-x: auto;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.cmd pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.cmd button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+}
+.cmd button:hover,
+.cmd button:focus-visible {
+  color: var(--ink);
+}
+.table-wrap {
+  overflow-x: auto;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14.5px;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--pre-bg);
+}
+/* Cột đầu của bảng (tên cờ, tham số): code ở đây là nhãn, không cần nền */
+td:first-child code {
+  background: none;
+  padding: 0;
+  font-weight: 600;
+  color: var(--accent);
+}
+tr:last-child td {
+  border-bottom: 0;
+}
+td:first-child {
+  white-space: nowrap;
+}
+.note,
+.warn,
+.danger {
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 14px 0;
+  border-left: 4px solid;
+}
+.note {
+  background: var(--info-soft);
+  border-color: var(--info);
+}
+.warn {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.danger {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.note > :first-child,
+.warn > :first-child,
+.danger > :first-child {
+  margin-top: 0;
+}
+.note > :last-child,
+.warn > :last-child,
+.danger > :last-child {
+  margin-bottom: 0;
+}
+ol.steps {
+  counter-reset: step;
+  list-style: none;
+  padding: 0;
+}
+ol.steps > li {
+  counter-increment: step;
+  position: relative;
+  padding: 10px 14px 10px 52px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+}
+.flow {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  white-space: pre;
+  overflow-x: auto;
+  background: var(--pre-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.source {
+  font-size: 13px;
+  color: var(--muted);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  nav.toc {
+    position: static;
+    max-height: none;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 16px;
+  }
+}
+@media print {
+  nav.toc,
+  .cmd button,
+  .theme-toggle {
+    display: none;
+  }
+  .layout {
+    display: block;
+  }
+}
