@@ -1,6 +1,6 @@
 # Nhật ký thí nghiệm VLA SO-101 (tổng hợp theo ngày thực hiện)
 
-Bản đọc cho người: [`html/nhat_ky_thi_nghiem.html`](html/nhat_ky_thi_nghiem.html). File này là bản gốc cho agent; sửa ở đây rồi cập nhật HTML.
+Bản đọc cho người: `web/joint-lab/src/reports/nhatKy.tsx`. File này là bản gốc cho agent; sửa ở đây rồi cập nhật TSX.
 
 Gộp các báo cáo riêng lẻ (policy viết tay, ACT, SmolVLA, camera, vùng giữa, sổ tay AI / debug) thành một bản. Bản đầy đủ từng báo cáo nằm trong lịch sử git
 (commit `07421eb` trở về trước, ví dụ `git show 07421eb:docs/bao_cao_ai_2026-12-01.md`); ở đây chỉ giữ ngày, việc đã làm, số đo và kết luận quyết định hướng đi.

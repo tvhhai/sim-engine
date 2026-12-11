@@ -32,8 +32,10 @@ import {
 } from "../studio/docs";
 import { DocDiagram } from "../components/DocDiagram";
 import { DocImage } from "../components/DocImage";
+import { REPORTS } from "../reports";
+import { ReportPage } from "../reports/ReportPage";
 
-type DocInfo = { name: string; title: string; kind?: "md" | "html" };
+type DocInfo = { name: string; title: string };
 
 function textOf(node: ReactNode): string {
   return Children.toArray(node)
@@ -55,9 +57,9 @@ export default function DocsScreen() {
     [markdown, setMarkdown] = useState(""),
     [failure, setFailure] = useState("");
   const name = route.params.get("doc") || docs?.[0]?.name || "";
-  // Báo cáo / sổ tay có bản HTML viết tay (docs/html): hiện nguyên trang đó, md chỉ là bản gốc cho agent
-  const current = docs?.find((d) => d.name === name);
-  const isReport = current?.kind === "html";
+  // Báo cáo / sổ tay viết tay bằng TSX (src/reports): dựng thẳng thành trang, không nhúng; md chỉ là bản gốc cho agent
+  const report = REPORTS[name];
+  const isReport = Boolean(report);
 
   useEffect(() => {
     fetch("/studio/docs")
@@ -159,7 +161,7 @@ export default function DocsScreen() {
           <Text fw={600}>Hướng dẫn</Text>
           <Text size="sm" c="dimmed">
             {isReport
-              ? `Báo cáo HTML: docs/html/${name}.html (bản gốc docs/${name}.md).`
+              ? `Báo cáo viết tay: src/reports (bản gốc docs/${name}.md).`
               : "Đọc từ docs/*.md (cùng file trên GitHub). Nút xanh mở thẳng Replay hoặc Lab."}
           </Text>
         </div>
@@ -167,8 +169,8 @@ export default function DocsScreen() {
           <Select
             aria-label="Chọn hướng dẫn"
             data={[
-              { group: "Hướng dẫn", items: docs.filter((d) => d.kind !== "html").map((d) => ({ value: d.name, label: d.title })) },
-              { group: "Báo cáo / sổ tay", items: docs.filter((d) => d.kind === "html").map((d) => ({ value: d.name, label: d.title })) },
+              { group: "Hướng dẫn", items: docs.filter((d) => !REPORTS[d.name]).map((d) => ({ value: d.name, label: d.title })) },
+              { group: "Báo cáo / sổ tay", items: docs.filter((d) => REPORTS[d.name]).map((d) => ({ value: d.name, label: d.title })) },
             ].filter((g) => g.items.length)}
             w={360}
             comboboxProps={{ width: 420 }}
@@ -183,14 +185,7 @@ export default function DocsScreen() {
           {failure}
         </Alert>
       )}
-      {isReport && (
-        <iframe
-          key={`${name}-${dark}`}
-          className="docs-report"
-          title={current?.title}
-          src={`/studio/docs/html/${encodeURIComponent(name)}.html?theme=${dark ? "dark" : "light"}&embed=1`}
-        />
-      )}
+      {report && <ReportPage key={name} report={report} section={route.params.get("section")} />}
       {!isReport && !markdown && !failure && <Loader />}
       {!isReport && markdown && (
         <div className="docs-layout">

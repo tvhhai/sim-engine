@@ -1,0 +1,165 @@
+/* Báo cáo / sổ tay viết tay bằng TSX (src/reports). Màu lấy hết từ tokens.css (--c-*), sáng / tối theo Studio. */
+.report-page {
+  --paper: var(--c-surface);
+  --ink: var(--c-ink);
+  --muted: var(--c-muted);
+  --line: var(--c-line);
+  --accent: var(--c-primary-ink);
+  --accent-soft: var(--c-primary-soft);
+  --accent-hover: var(--c-primary-hover);
+  --code-bg: var(--c-raised);
+  --code-ink: var(--c-ink);
+  --pre-bg: var(--c-sunken);
+  --warn: var(--c-warn);
+  --danger: var(--c-danger);
+  --info: var(--c-info);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.7;
+
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 40px;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 8px 0 64px;
+  }
+  /* Mục lục dính trong vùng cuộn chính; cao hơn màn thì tự cuộn riêng */
+  nav.toc {
+    position: sticky;
+    top: 8px;
+    align-self: start;
+    max-height: calc(100dvh - 120px);
+    overflow: auto;
+    font-size: 14px;
+  }
+  nav.toc strong { display: block; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; }
+  nav.toc a {
+    display: block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: var(--muted);
+    text-decoration: none;
+    line-height: 1.4;
+    transition: color 120ms, background-color 120ms;
+  }
+  nav.toc a:hover { color: var(--ink); background: var(--accent-hover); }
+  nav.toc a.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+
+  a { color: var(--accent); }
+  main { min-width: 0; }
+  main header { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 8px; }
+  main header p { color: var(--muted); margin: 6px 0 0; }
+  h1 { font-size: 30px; line-height: 1.25; margin: 0; text-wrap: balance; }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-top: 8px; text-wrap: balance; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p, ul, ol { margin: 10px 0; }
+  li + li { margin-top: 4px; }
+  code {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 0.86em;
+    color: var(--code-ink);
+    background: var(--code-bg);
+    border-radius: 4px;
+    padding: 0.12em 0.38em;
+    overflow-wrap: anywhere;
+  }
+  .cmd { position: relative; margin: 12px 0; }
+  .cmd pre {
+    margin: 0;
+    color: var(--code-ink);
+    background: var(--pre-bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 56px 12px 14px;
+    overflow-x: auto;
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .cmd pre code { border: 0; padding: 0; background: none; font-size: inherit; }
+  .cmd button {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font: inherit;
+    font-size: 12px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--paper);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .cmd button:hover, .cmd button:focus-visible { color: var(--ink); }
+  .table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--pre-bg); }
+  td:first-child code { background: none; padding: 0; font-weight: 600; color: var(--accent); }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { white-space: nowrap; }
+  .note, .warn, .danger { border-radius: 8px; padding: 10px 14px; margin: 14px 0; border-left: 4px solid; }
+  .note { background: var(--c-info-soft); border-color: var(--info); }
+  .warn { background: var(--c-warn-soft); border-color: var(--warn); }
+  .danger { background: var(--c-danger-soft); border-color: var(--danger); }
+  .note > :first-child, .warn > :first-child, .danger > :first-child { margin-top: 0; }
+  .note > :last-child, .warn > :last-child, .danger > :last-child { margin-bottom: 0; }
+  ol.steps { counter-reset: step; list-style: none; padding: 0; }
+  ol.steps > li {
+    counter-increment: step;
+    position: relative;
+    padding: 10px 14px 10px 52px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+  }
+  ol.steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: 14px;
+    top: 10px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 14px;
+    display: grid;
+    place-items: center;
+  }
+  .flow {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 13px;
+    white-space: pre;
+    overflow-x: auto;
+    background: var(--pre-bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .source { font-size: 13px; color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .nowrap { white-space: nowrap; }
+  /* Riêng từng báo cáo */
+  .timeline-date { display: block; font-size: 13px; font-weight: 600; color: var(--accent); margin-bottom: 2px; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 18px 0; }
+  .summary div { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .summary b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .summary span { font-size: 13px; color: var(--muted); }
+  .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .before-after > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--paper); }
+  .before-after h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+  @media (max-width: 700px) { .before-after { grid-template-columns: 1fr; } }
+
+  /* Khung hẹp: gập mục lục lên đầu trang thành hàng chữ để nội dung đủ rộng */
+  @media (max-width: 1180px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    nav.toc { position: static; max-height: none; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+    nav.toc ol { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+    nav.toc a { padding: 3px 8px; white-space: nowrap; }
+  }
+}

@@ -1191,22 +1191,13 @@ html[data-mantine-color-scheme="light"] .xy-view {
   min-height: 200px;
 }
 /* Báo cáo HTML (docs/html) nhúng trong màn Hướng dẫn: chiếm hết phần còn lại của màn, tự cuộn bên trong */
-/* Báo cáo HTML dùng hết bề ngang và chiều cao còn lại của màn (không bó ở 1200 / 1600 px, không chừa khoảng trống cuối) */
+/* Báo cáo TSX dùng hết bề ngang của màn (không bó ở 1200 / 1600 px) */
 .docs-screen-report {
   max-width: none;
 }
 .docs-screen-report > .screen-toolbar {
   padding-inline: 0;
   margin-bottom: 12px;
-}
-.docs-report {
-  display: block;
-  width: 100%;
-  height: calc(100dvh - 205px);
-  min-height: 480px;
-  border: 1px solid var(--studio-line);
-  border-radius: var(--mantine-radius-md);
-  background: var(--studio-surface);
 }
 /* Tooltip của G6 tự đặt font Roboto và màu riêng: theo font / màu của Studio */
 .doc-graph .tooltip {

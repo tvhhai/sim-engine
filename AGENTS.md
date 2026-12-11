@@ -29,6 +29,7 @@ pnpm test                                          # test giao diện (vitest)
 | `web/joint-lab/` | Mã nguồn giao diện Studio (React, Mantine, Three.js) | Sửa ở đây, không sửa `static/studio/` |
 | `static/studio/` | Bản build của `web/joint-lab` | Sinh ra bởi `pnpm build` |
 | `static/replay/` | Trang replay canvas cũ, Studio nhúng qua iframe + `studio_bridge.js` | |
+| `real_arm/` | Cấu hình tay thật dùng chung mọi máy: `mapping.json`, `tuning.json`, hiệu chuẩn LeRobot; README hướng dẫn chuyển máy | Có commit; `python -m sim_engine.tools.real_arm_config status\|export\|apply` |
 | `results/` | Dữ liệu sinh ra có commit: quét vùng, seed replay (`replay_pins.json`), seed theo dõi (`object_pins.json`) | `replay.*`, `replays/`, `studio/` chỉ ở máy |
 | `datasets/`, `outputs/` | Dataset và checkpoint huấn luyện | Bỏ qua trong git |
 
@@ -69,12 +70,12 @@ Chạy song song nhiều phần ghi demo / DAgger: phần k dùng `--seed-start 
 - Nhiều agent có thể sửa cùng lúc: trước khi commit xem `git diff`, chỉ stage phần của mình (lọc hunk), không commit bản build lẫn việc dở
   của người khác.
 - Commit nhỏ theo từng tính năng, push lên `my-work`. Không thêm dòng Co-Authored-By.
-- Tài liệu và báo cáo có hai bản: `docs/<tên>.md` là bản gốc cho agent, `docs/html/<tên>.html` là HTML thuần viết tay cho người đọc
-  (dùng chung `report.css`, `report.js`; không framework, không công cụ render). Sửa md trước, cập nhật HTML **trong cùng lượt**; md mới
-  viết cho người đọc phải kèm HTML. Studio (màn Hướng dẫn) tự hiện bản HTML khi có file cùng tên. Ngoại lệ: `guide_vi.md` giữ Markdown vì
-  Studio dựng sơ đồ G6 / biểu đồ G2 tương tác từ khối mermaid trong đó.
-- Màu giao diện lấy từ bộ token `web/joint-lab/src/studio/tokens.css` (`--c-*`, primary xanh lá); `docs/html/report.css` dùng cùng giá trị.
-  Không viết mã hex rời trong CSS; đổi màu thì sửa token ở cả hai file.
+- Tài liệu và báo cáo có hai bản: `docs/<tên>.md` là bản gốc cho agent, `web/joint-lab/src/reports/<tên>.tsx` là trang TSX viết tay cho người đọc
+  (không còn HTML riêng, không nhúng iframe: Studio dựng thẳng thành trang, cuộn cùng vùng chính). Đăng ký trang trong `reports/index.ts` (khoá theo
+  tên file md); khung chung (mục lục, copy lệnh) ở `reports/ReportPage.tsx`, kiểu dáng ở `studio/report.css`. Sửa md trước, cập nhật TSX **trong cùng lượt**;
+  md mới viết cho người đọc phải kèm TSX. Ngoại lệ: `guide_vi.md` giữ Markdown vì Studio dựng sơ đồ G6 / biểu đồ G2 tương tác từ khối mermaid trong đó.
+- Màu giao diện lấy từ bộ token `web/joint-lab/src/studio/tokens.css` (`--c-*`, primary xanh lá); `studio/report.css` chỉ dùng các token này.
+  Không viết mã hex rời trong CSS; đổi màu thì sửa token.
 
 ## Tham khảo
 
