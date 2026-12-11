@@ -16,9 +16,35 @@ export type RealJoints = Record<string, number>;
 export type Telemetry = { load: number; voltage: number; temperature: number; status: number };
 export type Tuning = Record<string, Record<string, number>>;
 export type SerialPort = { device: string; description: string; chip: string | null; likely: boolean };
+export type PlayInfo = {
+  active?: boolean;
+  phase?: "approach" | "run";
+  label?: string;
+  speed?: number;
+  total?: number;
+  clipped?: number;
+  progress?: number;
+  duration_s?: number;
+  reason?: string;
+};
+export type SeedPlan = {
+  seed: number | null;
+  name: string;
+  success: boolean;
+  points: number;
+  duration_s: number;
+  sim_duration_s: number;
+  start: RealJoints;
+  have_limits: boolean;
+  joints: Record<string, { min: number; max: number; limit: [number, number] | null; clipped: number }>;
+};
 export type RealState = {
+  play?: PlayInfo | null;
+  play_last?: string; // lý do kết thúc lần phát trước: done, stopped, estop, manual, disconnected
   error?: string;
   bridge?: false;
+  managed?: boolean; // cầu nối do Studio tự mở (Studio tắt được)
+  can_start?: boolean; // có Python LeRobot để bật cầu nối từ Studio
   mode?: "fake" | "real";
   connected?: boolean;
   port?: string | null;

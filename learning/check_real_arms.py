@@ -1,6 +1,8 @@
 """Chẩn đoán hai tay SO-101 thật (leader + follower) với LeRobot 0.7.0: python -m sim_engine.learning.check_real_arms <lệnh>
 
-Ba lệnh:
+Bốn lệnh:
+  speed  --port COM5 [--set 0] [--joints shoulder_pan ...]
+      Đọc giới hạn tốc độ Goal_Velocity của từng động cơ; có --set thì ghi (khi tắt lực) rồi đọc lại. 0 = không giới hạn.
   info   --port COM5
       Đọc thô từng động cơ (ID 1-6) trên một cổng: model, vị trí, giới hạn vị trí trong EEPROM, điện áp, nhiệt,
       tải, cờ lỗi, P/I/D, gia tốc. KHÔNG bật lực, không ghi gì. Dùng để biết đúng loại nguồn và động cơ có báo lỗi không.
@@ -29,7 +31,7 @@ INFO_REGS = [
     "Model_Number", "Firmware_Major_Version", "Present_Position", "Min_Position_Limit", "Max_Position_Limit",
     "Homing_Offset", "Present_Voltage", "Present_Temperature", "Present_Load", "Status", "Torque_Enable",
     "Max_Torque_Limit", "Overload_Torque", "Protection_Current", "P_Coefficient", "I_Coefficient", "D_Coefficient",
-    "Acceleration", "Return_Delay_Time", "Min_Voltage_Limit", "Max_Voltage_Limit",
+    "Acceleration", "Goal_Velocity", "Return_Delay_Time", "Min_Voltage_Limit", "Max_Voltage_Limit",
 ]
 RESOLUTION = 4096  # STS3215: 12 bit, 4096 bước mỗi vòng
 
@@ -65,6 +67,49 @@ def cmd_info(args):
         status = [status_text(bus.read("Status", m, normalize=False)) for m in MOTORS]
         print(f"\nĐiện áp: {min(volts):.1f}-{max(volts):.1f} V | cờ lỗi: {status}")
         print("Gợi ý: bản 12 V nghỉ ~11,5-12,5 V; bản 7,4 V nghỉ ~6-8,4 V; leader cắm nguồn 5 V đọc ~5 V.")
+    finally:
+        bus.disconnect(disable_torque=False)
+
+
+def cmd_speed(args):
+    """Đọc (hoặc ghi) Goal_Velocity: giới hạn tốc độ tối đa của động cơ khi chạy theo vị trí.
+
+    Goal_Velocity = 0 là KHÔNG giới hạn (tốc độ tối đa); số khác 0 là giới hạn cứng, đơn vị bước/giây (100 ≈ 8,8°/s).
+    LeRobot không ghi thanh ghi này; một tay từng bị đặt 100 làm follower đi chậm đều ~9°/s dù P cao (xem sổ tay mục 6.1).
+    Chỉ ghi khi tắt lực của khớp đó. Ghi xong luôn đọc lại để xác nhận.
+    """
+    names = args.joints or MOTORS
+    unknown = [n for n in names if n not in MOTORS]
+    if unknown:
+        raise SystemExit(f"Khớp không có: {unknown}. Chọn trong {MOTORS}")
+    bus = raw_bus(args.port)
+    bus.connect()
+    try:
+        def read_all(reg):
+            return {m: int(bus.read(reg, m, normalize=False, num_retry=2)) for m in MOTORS}
+
+        before = read_all("Goal_Velocity")
+        torque = read_all("Torque_Enable")
+        if args.set is not None:
+            if not 0 <= args.set <= 3000:
+                raise SystemExit("--set nằm trong 0..3000 (bước/giây; 0 = không giới hạn)")
+            for m in names:
+                if torque[m]:
+                    print(f"Bỏ qua {m}: đang bật lực, ghi khi tắt lực.")
+                    continue
+                bus.write("Goal_Velocity", m, args.set, normalize=False, num_retry=3)
+        after = read_all("Goal_Velocity")
+        print(f"Cổng {args.port}")
+        print(f"{'':<14}" + "".join(f"{m[:12]:>13}" for m in MOTORS))
+        print(f"{'trước':<14}" + "".join(f"{before[m]:>13}" for m in MOTORS))
+        if args.set is not None:
+            print(f"{'sau khi ghi':<14}" + "".join(f"{after[m]:>13}" for m in MOTORS))
+            failed = [m for m in names if not torque[m] and after[m] != args.set]
+            print("Ghi thất bại: " + ", ".join(failed) if failed else f"Đã đặt Goal_Velocity = {args.set} cho: {', '.join(m for m in names if not torque[m])}")
+        for m in MOTORS:
+            v = after[m]
+            tag = "không giới hạn" if v == 0 else f"giới hạn ~{v * 360 / RESOLUTION:.1f} °/s"
+            print(f"  {m:<14}{v:>6}  {tag}")
     finally:
         bus.disconnect(disable_torque=False)
 
@@ -187,6 +232,10 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("info", help="đọc thô một tay, không bật lực")
     p.add_argument("--port", required=True)
+    p = sub.add_parser("speed", help="đọc / ghi giới hạn tốc độ Goal_Velocity (0 = không giới hạn)")
+    p.add_argument("--port", required=True)
+    p.add_argument("--set", type=int, default=None, help="giá trị ghi (bước/giây); bỏ qua thì chỉ đọc")
+    p.add_argument("--joints", nargs="+", default=None, help="chỉ ghi các khớp này (mặc định cả 6)")
     p = sub.add_parser("ranges", help="so hai file hiệu chuẩn")
     p.add_argument("--leader-id", required=True)
     p.add_argument("--follower-id", required=True)
@@ -203,7 +252,7 @@ def main():
     p.add_argument("--diag-every", type=int, default=6, help="đọc điện áp/tải/cờ mỗi N vòng")
     p.add_argument("--log", default=None, help="ghi CSV, ví dụ D:/vla/real_arm/probe.csv")
     args = parser.parse_args()
-    {"info": cmd_info, "ranges": cmd_ranges, "probe": cmd_probe}[args.cmd](args)
+    {"info": cmd_info, "speed": cmd_speed, "ranges": cmd_ranges, "probe": cmd_probe}[args.cmd](args)
 
 
 if __name__ == "__main__":

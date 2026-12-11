@@ -29,6 +29,7 @@
     <li><a href="#con-lai">6. Còn lại</a></li>
     <li><a href="#dot-2">7. Đợt sửa thứ hai</a></li>
     <li><a href="#dot-3">8. Đợt sửa thứ ba</a></li>
+    <li><a href="#dot-4">9. Đợt sửa thứ tư</a></li>
   </ol>
   <button class="theme-toggle" type="button">Đổi sáng / tối</button>
 </nav>
@@ -150,6 +151,14 @@ kết nối, kéo khớp, Esc, Bật lực, Home. Sáng / tối cho Hướng d�
 <tr><td>Nhật ký thí nghiệm</td><td>Thêm <code>docs/html/nhat_ky_thi_nghiem.html</code>; Studio tự hiện bản HTML.</td></tr>
 <tr><td>Quy tắc md / HTML</td><td>Ghi vào <code>AGENTS.md</code> (sim-engine và VLA): md cho agent, HTML cho người, cập nhật cùng lượt; ngoại lệ <code>guide_vi.md</code>.</td></tr>
 <tr><td>Tay thật: chế độ, USB, số đo, tinh chỉnh</td><td>Nút "Kết nối tay giả / tay thật" + khung tím khi <code>--fake</code>; quét cổng 2 giây/lần, báo cắm / rút USB, tự chọn cổng; thẻ Động cơ (tải, nhiệt, điện áp, bit lỗi); thẻ Tinh chỉnh (tốc độ đổi ngay; P / I / D / gia tốc / mô-men chỉ ghi khi tắt lực vì là EEPROM; lưu theo id). <b>Phần đọc / ghi thanh ghi thật chưa chạy trên phần cứng.</b></td></tr>
+</table></div>
+<h2 id="dot-4">9. Đợt sửa thứ tư (theo góp ý)</h2>
+<div class="table-wrap"><table>
+<tr><th>Góp ý</th><th>Cách sửa</th></tr>
+<tr><td>Tay thật theo sau leader chậm</td><td>Nguyên nhân: <code>Goal_Velocity</code> = 100 (~8,8 °/s) trên 5 động cơ. Lệnh mới <code>check_real_arms speed --port COM5 [--set 0]</code>; đã ghi 0 cho 6 động cơ follower. <b>Chưa kiểm tra giá trị có mất khi tắt nguồn.</b></td></tr>
+<tr><td>Nút bật cầu nối trên web</td><td><code>POST /studio/real/bridge/start|stop</code> (Studio mở / tắt <code>real_bridge</code> trong venv LeRobot, <code>SIM_REAL_PYTHON</code>); nút Bật cầu nối, Bật giả lập, Tắt cầu nối. Đã thử với cầu nối giả; <b>nút tay thật chưa chạy trên phần cứng.</b></td></tr>
+<tr><td>Màn Hướng dẫn bị giới hạn khung nhìn</td><td>Do khung 1200/1600 px + iframe cao cố định + <code>report.css</code> 1200 px canh giữa. Sửa: màn báo cáo không giới hạn ngang, iframe cao <code>100dvh - 205px</code>, bản nhúng rộng tới 1680 px; dưới 1180 px mục lục gập lên đầu trang; xoá khối CSS trùng.</td></tr>
+<tr><td>Nạp kịch bản từ seed cho tay thật (sim → thật)</td><td>Thẻ Kịch bản ở màn Tay thật; cầu nối phát quỹ đạo (đưa tới điểm đầu, rồi chạy, kẹp giới hạn + <code>max_step</code>), Dừng / Esc huỷ. 5 test mới, thử bằng cầu nối giả. <b>Chưa chạy trên tay thật; chiều / độ lệch sim→thật chưa đo.</b></td></tr>
 </table></div>
 </main>
 </div>

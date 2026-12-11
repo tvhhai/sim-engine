@@ -14,7 +14,7 @@ chính thức [SO-101](https://huggingface.co/docs/lerobot/so101). Danh sách ch
 | Lệnh CLI | `lerobot-find-port`, `lerobot-setup-motors`, `lerobot-calibrate`, `lerobot-teleoperate`, `lerobot-find-joint-limits`, `lerobot-find-cameras`, `lerobot-record`, `lerobot-replay`, `lerobot-rollout` trong `D:/vla/venv-lerobot/Scripts` |
 | Script chẩn đoán | `learning/check_real_arms.py` (mục 5) |
 | File hiệu chuẩn | **chưa có** trên máy này (`~/.cache/huggingface/lerobot/calibration` trống). Phải hiệu chuẩn lại hoặc chép từ máy cũ (mục 3). |
-| Cổng COM hiện có | COM3, COM4 là Bluetooth, **không phải** tay robot |
+| Cổng COM hiện có | COM3, COM4 là Bluetooth, **không phải** tay robot. Đã đo 2026-12-11: **COM5 = follower**, **COM6 = leader** (cả hai `USB-SERIAL CH340`, VID:PID 1A86:7523, driver Windows tự nhận) |
 | Xem dữ liệu Rerun | **đã cài** 2026-12-10: `lerobot[viz]` → `rerun-sdk 0.33.1` (cho `--display_data=true`). Không bật khi đang dò trễ vì làm chậm vòng lặp |
 | Ghi / đọc video | `av 15.1` (PyAV, có sẵn bộ mã AV1 `libsvtav1`, H.264) mà `lerobot-record` dùng để nén video; `opencv 5.1` đọc camera. **Không cần cài ffmpeg riêng** |
 | GPU | GTX 1650, `torch.cuda.is_available()` = True (chạy policy / train nhỏ) |
@@ -103,8 +103,18 @@ Cách cắm đề xuất (mỗi camera một cổng riêng của laptop, phần 
 lerobot-find-port
 ```
 
-Ghi lại, ví dụ follower `COM5`, leader `COM6`. Cổng có thể đổi khi cắm sang lỗ USB khác: cắm cố định mỗi tay một lỗ.
+Ghi lại. Trên máy này đã đo: follower `COM5`, leader `COM6`. Cổng có thể đổi khi cắm sang lỗ USB khác: cắm cố định mỗi tay một lỗ.
 Lệnh không có tham số. Nó liệt kê cổng, bảo rút cáp USB của tay cần tìm rồi Enter, cổng vừa biến mất chính là cổng của tay đó.
+
+**Xem nhanh các cổng đang có** (không cần rút dây, không mở cổng):
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -c "from serial.tools import list_ports; [print(p.device, p.description) for p in list_ports.comports()]"
+```
+
+Tay cắm đúng sẽ hiện dòng `USB-SERIAL CH340 (COMx)`; COM Bluetooth bỏ qua. Hai tay cùng một loại chip nên chỉ phân biệt được leader / follower
+bằng cách rút từng tay (hoặc nhìn Studio: màn "Tay thật" báo "Vừa cắm COMx" khi cắm). Không chạy lệnh này cùng lúc với bridge đang mở cổng
+cũng không sao, vì nó chỉ liệt kê.
 
 **3.2 ID động cơ**: tay đã cài ID 1-6 thì **bỏ qua** `lerobot-setup-motors` (lệnh này bắt cắm từng động cơ một). Kiểm nhanh bằng
 `check_real_arms info` (mục 5): đọc đủ 6 động cơ là ID ổn.
@@ -195,7 +205,60 @@ D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms in
 In mỗi động cơ: vị trí, `Min/Max_Position_Limit` trong EEPROM, **điện áp** (0,1 V), nhiệt, tải, **cờ lỗi** (`VOLT`, `OVERLOAD`,
 `CURRENT`, `TEMP`), P/I/D, gia tốc. Không bật lực, không ghi gì. Chạy cho cả leader (COM6).
 
-Tham số duy nhất `--port`: cổng COM của tay cần đọc.
+Tham số duy nhất `--port`: cổng COM của tay cần đọc. Cột `Goal_Velocity` là giới hạn tốc độ (0 = không giới hạn), xem lệnh `speed` dưới đây.
+
+**`speed`: đọc / ghi giới hạn tốc độ động cơ** (`Goal_Velocity`, bước/giây; 100 ≈ 8,8°/s; **0 = không giới hạn**):
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms speed --port COM5
+```
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms speed --port COM5 --set 0
+```
+
+Lệnh đầu chỉ đọc; lệnh sau ghi `0` cho cả 6 động cơ rồi đọc lại để xác nhận. Chỉ ghi khi **tắt lực** (khớp đang bật lực thì bỏ qua và báo).
+`--joints shoulder_pan elbow_flex` chỉ ghi khớp chỉ định. LeRobot không ghi thanh ghi này. **Ca thật 2026-12-11:** follower có 5 động cơ
+`Goal_Velocity = 100` (chỉ `wrist_flex` = 0) nên đi đều ~9°/s dù P=32; ghi `0` để xử lý (mục 6.1). Sau mỗi lần tắt nguồn rồi bật lại tay,
+chạy lệnh đọc một lần để chắc giá trị vẫn là 0.
+
+**`Goal_Velocity` nằm ở đâu, LeRobot dùng thế nào** (địa chỉ thanh ghi theo bản đồ chung của STS3215, chưa đối chiếu datasheet trên máy):
+
+| Thứ | Nơi lưu | Mất khi tắt nguồn tay? | Mất khi tắt laptop? |
+|---|---|---|---|
+| `Goal_Velocity` | RAM của động cơ (địa chỉ 46) | **Có thể** (về mặc định lúc bật); cần thử, xem dưới | Không |
+| P/I/D, giới hạn vị trí, `Max_Torque_Limit` | EEPROM động cơ | Không; riêng P/I/D thì `lerobot-teleoperate` ghi lại mỗi lần kết nối | Không |
+| File hiệu chuẩn `my_*.json` | `~/.cache/huggingface/lerobot/calibration` | Không | Không |
+
+LeRobot **không truyền** tốc độ: `SOFollower.configure()` (0.7.0) chỉ ghi chế độ vị trí, P/I/D, gia tốc và riêng kẹp (`Max_Torque_Limit` 500,
+`Protection_Current` 250, `Overload_Torque` 25); `SOFollowerConfig` không có cờ nào cho `Goal_Velocity`. Nên `lerobot-teleoperate` / `lerobot-record`
+dùng đúng giá trị động cơ đang giữ, không ghi đè cũng không tự khôi phục.
+**Thử:** tắt nguồn follower, bật lại, chạy `check_real_arms speed --port COM5` (không `--set`). Còn `0` thì xong; về `100` thì mỗi lần bật nguồn chạy
+`--set 0` trước khi teleop / ghi dữ liệu, hoặc dùng script bao dưới đây (chỉ thay `lerobot-teleoperate`, không có camera, không ghi dữ liệu;
+**chưa chạy thử trên tay thật**):
+
+```python
+import time
+from lerobot.robots.so_follower import SOFollower, SOFollowerRobotConfig
+from lerobot.teleoperators.so_leader import SOLeader, SOLeaderTeleopConfig
+
+follower = SOFollower(SOFollowerRobotConfig(port="COM5", id="my_follower"))   # thêm position_p_coefficient=24 để đổi P
+leader = SOLeader(SOLeaderTeleopConfig(port="COM6", id="my_leader"))
+follower.connect()          # đọc file hiệu chuẩn theo id, ghi P/I/D, bật lực
+leader.connect()
+try:
+    for motor in follower.bus.motors:           # sau connect() để không bị ghi đè
+        follower.bus.write("Goal_Velocity", motor, 0, normalize=False)
+    while True:
+        t0 = time.perf_counter()
+        follower.send_action(leader.get_action())   # khóa dạng "shoulder_pan.pos"
+        time.sleep(max(0.0, 1 / 60 - (time.perf_counter() - t0)))
+except KeyboardInterrupt:
+    pass
+finally:
+    leader.disconnect()
+    follower.disconnect()       # ngắt lực: đỡ tay trước khi dừng
+```
 
 Mỗi dòng in ra là một thanh ghi, mỗi cột một động cơ (số thô, chưa đổi đơn vị). Các dòng cần nhìn:
 
@@ -246,6 +309,7 @@ chuẩn. Kẹp (gripper) dùng thang 0-100 % riêng từng tay nên không lệc
 
 | Nguyên nhân | Cách xác định | Cách sửa |
 |---|---|---|
+| **Giới hạn tốc độ `Goal_Velocity` ≠ 0** (kiểm tra đầu tiên) | `check_real_arms speed --port COM5` (hoặc `info`) cho `Goal_Velocity` = 100 ở khớp chậm; trong log `probe`, khớp đi **đều ~9°/s** ở cả hai chiều bất kể sai số lớn bao nhiêu | `check_real_arms speed --port COM5 --set 0` (tắt lực; ghi lại 0, đọc xác nhận) |
 | P mặc định thấp (16) | `probe`: sai số lớn, không cờ lỗi; thử `--p 24/32` thấy giảm | `--robot.position_p_coefficient=24` hoặc `32` |
 | Nguồn follower yếu / sai loại | `info`: điện áp nghỉ thấp hơn danh định; `probe`: điện áp sụt khi tay chạy nhanh | Nguồn 12 V đủ dòng (≥ 5 A), dây nguồn ngắn chắc |
 | Vòng lặp chậm | `probe` in nhịp thực < 50 Hz | Tắt `--display_data`, bỏ `--robot.max_relative_target`, cắm thẳng USB (không qua hub), cắm sạc laptop |
@@ -317,19 +381,40 @@ Trình duyệt (màn Tay thật) -> Studio :8770 /studio/real/* -> cầu nối :
                                   |  tính tư thế 3D bằng MuJoCo (bản sao riêng, không đụng cảnh Lab)
 ```
 
-**Chạy** (hai cửa sổ PowerShell, đứng ở thư mục `VLA`, nhớ `$env:PYTHONUTF8 = "1"`). **Không** chạy cùng lúc với `lerobot-teleoperate`
+**Chạy.** Chỉ cần mở Studio (đứng ở thư mục `VLA`); **cầu nối bật ngay trên web**. **Không** chạy cùng lúc với `lerobot-teleoperate`
 hay `check_real_arms` vì chúng tranh nhau cổng COM:
-
-```powershell
-D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.real_bridge
-```
 
 ```powershell
 C:\Users\Admin\.venvs\sim-engine\Scripts\python.exe -m sim_engine.studio
 ```
 
-Mở Studio → mục **Tay thật**. Màn này cho biết chế độ: cầu nối chạy `--fake` thì có khung tím "Giả lập: không điều khiển động cơ
-nào" và nút **Kết nối tay giả**; không có `--fake` thì nút là **Kết nối tay thật**. Muốn đổi chế độ: Ctrl+C cầu nối rồi chạy lại.
+Mở Studio → mục **Tay thật**. Khi cầu nối chưa chạy có khung "Cầu nối chưa chạy" với hai nút:
+- **Bật cầu nối (tay thật)**: Studio mở tiến trình `real_bridge` trong `D:/vla/venv-lerobot` (đổi bằng biến môi trường `SIM_REAL_PYTHON`),
+  chờ tới khi nó trả lời (vài giây vì phải nạp LeRobot), rồi hiện nút **Kết nối tay thật**.
+- **Bật giả lập (thử, không cần tay)**: như trên nhưng thêm `--fake`: khung tím "Giả lập: không điều khiển động cơ nào" và nút
+  **Kết nối tay giả**.
+
+Cầu nối do Studio mở thì có nút **Tắt cầu nối** (khi chưa kết nối tay): Studio ngắt kết nối (tắt lực, nhả cổng COM) rồi dừng tiến trình;
+tắt Studio cũng tự tắt cầu nối. Muốn đổi chế độ thật / giả: Tắt cầu nối rồi bật lại. Nhật ký cầu nối: `results/studio/real_bridge.log`
+(Studio đọc vài dòng cuối khi bật lỗi). Cầu nối mở tay ở cửa sổ khác thì Studio dùng được nhưng không tắt được (Ctrl+C ở cửa sổ đó).
+Vẫn chạy tay được khi cần:
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.real_bridge
+```
+
+**Thẻ Kịch bản (sim → thật).** Nạp quỹ đạo một ván trong replay (chọn nguồn + seed) để follower làm theo. Luồng: **Xem kế hoạch** (bảng
+min / max từng khớp so với giới hạn hiệu chuẩn, % thời gian bị kẹp, thời lượng) → tick "đã dọn vùng làm việc, tay kia sẵn sàng dừng khẩn" →
+**Chạy trên tay**. Cầu nối đưa tay tới điểm đầu (sai số dưới 4°, tối đa 30 s) rồi mới chạy; **Dừng**, Esc, kéo thanh trượt hay Home đều huỷ.
+Tốc độ phát 10-100% thời gian sim (mặc định 25%). Góc lấy từ `jq` (độ) và `fo` (độ mở kẹp) của replay, đổi qua `real_units.sim_to_real`, rồi
+cầu nối còn kẹp giới hạn và `max_step`. API: `GET /studio/real/seed-plan`, `POST /studio/real/play-seed`, `POST /studio/real/play_stop`.
+
+> Nút **Vị trí nghỉ (Lab)** đưa tay về tư thế nghỉ của Lab (`config.HOME_QPOS_RAD`, kẹp khép); khác **Về Home** (tư thế lúc kết nối).
+> Báo "Yêu cầu quá lớn" khi chạy kịch bản = cầu nối đang chạy là bản cũ (chưa có `/play`): Ngắt, tắt cầu nối rồi bật lại.
+
+> **Chưa kiểm chứng trên tay thật.** Chiều và độ lệch sim → thật (`config.REAL_JOINT_SIGN`, `REAL_JOINT_OFFSET_DEG`) đang là mặc định, chưa đo.
+> Đã thử bằng tay giả (`--fake`) và test tự động; lần đầu trên tay thật: tốc độ 10-25%, vùng làm việc trống. Nếu bảng kế hoạch báo bị kẹp
+> nhiều thì gần như chắc chắn chiều / độ lệch sai: đo lại trước khi chạy.
 
 Cắm USB của follower: Studio quét cổng mỗi 2 giây (qua cầu nối, chỉ liệt kê, không mở cổng), báo "Vừa cắm COM5 (QinHeng CH34x)" và tự
 chọn cổng đó. Leader và follower dùng cùng loại chip nên **cắm từng tay một** để biết cổng nào là follower. Đang nối mà cổng biến mất

@@ -220,3 +220,5 @@ REAL_JOINT_OFFSET_DEG = (0.0, 0.0, 0.0, 0.0, 0.0)    # CHƯA ĐO
 REAL_GRIPPER_CLOSED = 0.0     # giá trị kẹp LeRobot (0-100) ứng với GRIPPER_CLOSED_RAD; CHƯA ĐO (có thể đảo: 100 = khép)
 REAL_GRIPPER_OPEN = 100.0     # giá trị kẹp LeRobot ứng với GRIPPER_OPEN_RAD; CHƯA ĐO
 REAL_BRIDGE_URL = os.environ.get("SIM_REAL_BRIDGE", "http://127.0.0.1:8781")   # cầu nối learning/real_bridge.py
+# Python của venv có LeRobot, dùng khi nút "Bật cầu nối" trên Studio tự mở cầu nối (venv của Studio không có lerobot / pyserial)
+REAL_BRIDGE_PYTHON = os.environ.get("SIM_REAL_PYTHON", "D:/vla/venv-lerobot/Scripts/python.exe")

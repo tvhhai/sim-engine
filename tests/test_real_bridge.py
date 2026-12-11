@@ -1,6 +1,7 @@
 """Cầu nối tay thật (learning/real_bridge.py) ở chế độ giả, qua HTTP thật; và phần chuyển tiếp /studio/real của Studio."""
 
 import json
+import math
 import threading
 import time
 import urllib.error
@@ -177,3 +178,153 @@ def test_ports_listed_through_studio(bridge_url, monkeypatch):
     assert body == {"ports": [{"device": "COM5", "description": "USB Single Serial", "chip": "QinHeng CH34x",
                                "likely": True}], "mode": "fake"}
     assert api.bridge_call("/ports")["ports"][0]["device"] == "COM5"
+
+
+def _free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_studio_starts_and_stops_bridge_process(monkeypatch):
+    """Nút "Bật cầu nối": Studio mở tiến trình con (--fake), trả lời /state, rồi tắt được."""
+    import sys
+
+    monkeypatch.setattr(config, "REAL_BRIDGE_URL", f"http://127.0.0.1:{_free_port()}")
+    monkeypatch.setattr(config, "REAL_BRIDGE_PYTHON", sys.executable)   # test dùng Python đang chạy, không cần venv LeRobot
+    try:
+        first = api.start_bridge(fake=True, wait_s=30)
+        assert first["started"] is True and first["managed"] is True and first["mode"] == "fake"
+        assert api.bridge_managed() and api.bridge_alive()
+        again = api.start_bridge(fake=True)                        # đã chạy thì không mở thêm
+        assert again["started"] is False and again["managed"] is True
+        with pytest.raises(ValueError, match="chế độ giả lập"):    # không đổi chế độ khi đang chạy
+            api.start_bridge(fake=False)
+        assert api.stop_bridge()["stopped"] is True
+        assert not api.bridge_managed() and not api.bridge_alive()
+        assert api.stop_bridge() == {"stopped": False, "running": False}
+    finally:
+        if api.bridge_managed():
+            api.stop_bridge()
+
+
+def test_start_bridge_needs_lerobot_python_and_refuses_unowned(monkeypatch, bridge_url):
+    monkeypatch.setattr(config, "REAL_BRIDGE_PYTHON", "Z:/khong/co/python.exe")
+    api._bridge_proc["proc"] = None
+    with pytest.raises(ValueError, match="SIM_REAL_PYTHON") as info:
+        monkeypatch.setattr(config, "REAL_BRIDGE_URL", f"http://127.0.0.1:{_free_port()}")   # cổng không ai nghe
+        api.start_bridge()
+    assert "Z:/khong/co/python.exe" in str(info.value)
+    monkeypatch.setattr(config, "REAL_BRIDGE_URL", bridge_url)    # cầu nối do test mở ngoài Studio
+    with pytest.raises(ValueError, match="cửa sổ khác"):
+        api.stop_bridge()
+
+
+# --- Phát kịch bản từ mô phỏng ra tay thật ---
+def _connect(url):
+    code, _ = post(url, "/connect", {"port": "FAKE", "id": "my_follower"})
+    assert code == 200
+    return get_state(url)
+
+
+def _pose(base, **changes):
+    return {**base, **changes}
+
+
+def test_bridge_plays_trajectory_approach_then_run(bridge_url):
+    state = _connect(bridge_url)
+    start = dict(state["joints"])
+    first = _pose(start, shoulder_pan=start["shoulder_pan"] + 10)           # điểm đầu cách tay 10°: phải đi tới rồi mới phát
+    last = _pose(start, shoulder_pan=start["shoulder_pan"] + 10, elbow_flex=start["elbow_flex"] - 15)
+    code, body = post(bridge_url, "/play", {"points": [first, _pose(first, elbow_flex=start["elbow_flex"] - 7), last], "dt": 0.1, "speed": 1.0, "label": "thử"})
+    assert code == 200 and body["play"]["active"] and body["play"]["label"] == "thử" and body["play"]["total"] == 3
+    done = wait_until(bridge_url, lambda s: s["play"] is None and s["play_last"] == "done", timeout=6)
+    assert done["joints"]["shoulder_pan"] == pytest.approx(start["shoulder_pan"] + 10, abs=0.5)
+    assert done["joints"]["elbow_flex"] == pytest.approx(start["elbow_flex"] - 15, abs=0.5)
+
+
+def test_play_is_cancelled_by_estop_hold_and_manual_target(bridge_url):
+    state = _connect(bridge_url)
+    start = dict(state["joints"])
+    far = _pose(start, shoulder_pan=start["shoulder_pan"] + 40)
+    slow = {"points": [start, far, start], "dt": 1.0, "speed": 0.1}        # 20 s: không tự kết thúc trong lúc thử
+    for cancel, reason in (("/estop", "estop"), ("/hold", "stopped"), ("/play_stop", "stopped")):
+        assert post(bridge_url, "/play", slow)[0] == 200
+        assert get_state(bridge_url)["play"]["active"]
+        post(bridge_url, cancel)
+        assert wait_until(bridge_url, lambda s: s["play"] is None)["play_last"] == reason
+        if cancel == "/estop":
+            post(bridge_url, "/enable")                                      # bật lực lại để thử tiếp
+    assert post(bridge_url, "/play", slow)[0] == 200
+    post(bridge_url, "/target", {"joints": {"shoulder_pan": start["shoulder_pan"]}})   # kéo thanh trượt giữa chừng
+    assert wait_until(bridge_url, lambda s: s["play"] is None)["play_last"] == "manual"
+
+
+def test_play_validation_and_limit_clipping(bridge_url):
+    state = _connect(bridge_url)
+    start = dict(state["joints"])
+    assert post(bridge_url, "/play", {"points": [start], "dt": 0.1})[0] == 400                                   # cần >= 2 điểm
+    assert post(bridge_url, "/play", {"points": [start, start], "dt": 0.1, "speed": 5})[0] == 400              # tốc độ quá lớn
+    assert post(bridge_url, "/play", {"points": [start, start], "dt": 0.0001})[0] == 400                        # dt quá nhỏ
+    assert post(bridge_url, "/play", {"points": [start, {"shoulder_pan": 1}], "dt": 0.1})[0] == 400            # thiếu khớp
+    assert post(bridge_url, "/play", {"points": [start, _pose(start, wrist_flex=float("nan"))], "dt": 0.1})[0] == 400
+    over = _pose(start, shoulder_pan=900.0)                                                                      # vượt giới hạn: bị kẹp, không bị từ chối
+    code, body = post(bridge_url, "/play", {"points": [start, over], "dt": 1.0, "speed": 0.1})
+    assert code == 200 and body["play"]["clipped"] == 1
+    wait_until(bridge_url, lambda s: s["target"]["shoulder_pan"] <= state["limits"]["shoulder_pan"][1] + 1e-6)
+    post(bridge_url, "/estop")
+    post(bridge_url, "/disconnect")
+    assert post(bridge_url, "/play", {"points": [start, start], "dt": 0.1})[0] == 400                           # chưa kết nối
+
+
+class _FakeStore:
+    """Store tối thiểu: một ván 5 khung với jq (độ) và fo (rad), bước 0,05 giây."""
+    def __init__(self, n=5):
+        self.frames = [{"jq": [10.0 * i, -5.0 * i, 3.0 * i, 0.0, 20.0], "fo": 0.3 + 0.1 * i} for i in range(n)]
+
+    def payload(self, source):
+        return {"scene": {"step_dt": 0.05}}
+
+    def episode(self, source, payload, index):
+        return {"seed": 42, "name": "seed 42", "success": True, "frames": self.frames}
+
+
+def test_seed_trajectory_uses_sim_to_real_and_step_dt():
+    from sim_engine import real_units
+
+    traj = api.seed_trajectory(_FakeStore(), "lab", 0)
+    assert traj["dt"] == pytest.approx(0.05) and len(traj["points"]) == 5 and traj["seed"] == 42
+    arm, grip = real_units.real_to_sim(traj["points"][2])
+    assert [round(math.degrees(a), 2) for a in arm] == pytest.approx([20.0, -10.0, 6.0, 0.0, 20.0], abs=0.01)
+    assert grip == pytest.approx(0.5, abs=0.01) or grip == pytest.approx(config.GRIPPER_CLOSED_RAD + 0.3 * (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD), abs=0.05)
+    long = api.seed_trajectory(_FakeStore(n=9000), "lab", 0)                 # quá nhiều khung: lấy thưa, dt tăng theo
+    assert len(long["points"]) <= api.PLAY_MAX_POINTS and long["dt"] == pytest.approx(0.05 * 3)
+
+
+def test_studio_seed_plan_and_play_seed_through_bridge(bridge_url):
+    _connect(bridge_url)
+    plan = api.real_seed_plan(_FakeStore(), "lab", 0, 0.5)
+    assert plan["have_limits"] and plan["points"] == 5 and plan["duration_s"] == pytest.approx(0.2 / 0.5, abs=0.05)
+    assert set(plan["joints"]) == set(real_bridge.JOINTS) and "clipped" in plan["joints"]["shoulder_pan"]
+    with pytest.raises(ValueError, match="Tốc độ"):
+        api.real_seed_plan(_FakeStore(), "lab", 0, 3.0)
+    state = api.play_seed(_FakeStore(n=400), {"source": "lab", "episode": 0, "speed": 0.1})
+    assert state["play"]["active"] and state["play"]["label"] == "seed 42" and state["play"]["total"] == 400
+    with pytest.raises(ValueError, match="episode"):
+        api.play_seed(_FakeStore(), {"source": "lab", "episode": "0"})
+    post(bridge_url, "/estop")
+
+
+def test_play_accepts_long_trajectory_over_old_1mb_limit_and_rest_pose(bridge_url, monkeypatch):
+    """Kịch bản dài tối đa 4000 điểm (~1 MB JSON) từng bị từ chối "Yêu cầu quá lớn"; "Vị trí nghỉ" đưa đích về tư thế Lab."""
+    _connect(bridge_url)
+    monkeypatch.setattr(api.config, "REAL_BRIDGE_URL", bridge_url)
+    state = api.play_seed(_FakeStore(n=3999), {"source": "lab", "episode": 0, "speed": 0.1})
+    assert state["play"]["total"] == 3999
+    rest = api.real_rest()
+    assert rest["play"] is None                       # đặt đích tay huỷ lần phát
+    expected = api.real_units.sim_to_real(api.config.HOME_QPOS_RAD[:5], api.config.GRIPPER_REST_RAD)
+    assert rest["target"]["shoulder_lift"] == pytest.approx(expected["shoulder_lift"], abs=3.5)   # có thể bị kẹp giới hạn
+    post(bridge_url, "/estop")

@@ -1,11 +1,16 @@
 """Studio screen APIs kept separate from the legacy Lab request handler."""
 
+import atexit
 import json
 import math
 import mimetypes
+import os
 from pathlib import Path
 import re
+import subprocess
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import mujoco
@@ -88,12 +93,12 @@ def handle_train_stats(handler):
 
 
 # --- Tay thật: Studio chỉ chuyển tiếp tới cầu nối learning/real_bridge.py (chạy trong venv có LeRobot) ---
-REAL_COMMANDS = {"connect", "disconnect", "target", "home", "hold", "estop", "enable", "tuning"}
+REAL_COMMANDS = {"connect", "disconnect", "target", "home", "hold", "estop", "enable", "tuning", "play_stop"}
 
 
 def bridge_call(path, body=None, timeout=2.0):
     """Gọi cầu nối; trả dict. Cầu nối chưa chạy thì trả {"error", "bridge": False} thay vì ném lỗi."""
-    data = None if body is None else json.dumps(body).encode("utf-8")
+    data = None if body is None else json.dumps(body, separators=(",", ":")).encode("utf-8")   # gọn: quỹ đạo kịch bản dài hàng trăm KB
     req = urllib.request.Request(config.REAL_BRIDGE_URL + path, data=data,
                                  headers={"Content-Type": "application/json"} if data is not None else {})
     try:
@@ -107,6 +112,154 @@ def bridge_call(path, body=None, timeout=2.0):
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         return {"error": f"Chưa kết nối được cầu nối {config.REAL_BRIDGE_URL} ({getattr(exc, 'reason', exc)}). "
                          "Chạy: python -m sim_engine.learning.real_bridge [--fake]", "bridge": False}
+
+
+# --- Bật / tắt cầu nối từ Studio ---
+# Cầu nối chạy trong venv LeRobot (config.REAL_BRIDGE_PYTHON), Studio chỉ mở một tiến trình con với tham số cố định
+# (không nhận lệnh tuỳ ý từ trình duyệt). Cầu nối do người dùng tự mở ngoài Studio thì Studio dùng được nhưng không tắt được.
+_bridge_proc = {"proc": None, "fake": False}
+
+
+def bridge_alive(timeout=0.8):
+    return bridge_call("/state", timeout=timeout).get("bridge") is not False
+
+
+def bridge_managed():
+    """Cầu nối do Studio tự mở và còn chạy."""
+    proc = _bridge_proc["proc"]
+    return proc is not None and proc.poll() is None
+
+
+def bridge_port():
+    return urllib.parse.urlparse(config.REAL_BRIDGE_URL).port or 8781
+
+
+def _log_tail(path, lines=6):
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    except OSError:
+        return ""
+    return " | ".join(line.strip() for line in text[-lines:] if line.strip())
+
+
+def start_bridge(fake=False, wait_s=15.0):
+    """Mở cầu nối (tay thật hoặc --fake) và chờ tới khi nó trả lời."""
+    if bridge_alive():
+        state = bridge_call("/state", timeout=1.0)
+        if state.get("connected"):
+            raise ValueError("Cầu nối đang chạy và đang kết nối tay; ngắt kết nối rồi tắt cầu nối trước khi đổi chế độ")
+        if bool(state.get("mode") == "fake") != bool(fake):
+            raise ValueError(f"Cầu nối đang chạy ở chế độ {'giả lập' if state.get('mode') == 'fake' else 'tay thật'}; tắt rồi bật lại để đổi chế độ")
+        return {"started": False, "managed": bridge_managed(), **state}
+    python = config.REAL_BRIDGE_PYTHON
+    if not Path(python).is_file():
+        raise ValueError(f"Không thấy Python của LeRobot: {python}. Đặt biến môi trường SIM_REAL_PYTHON rồi mở lại Studio.")
+    paths.STUDIO_DATA.mkdir(parents=True, exist_ok=True)
+    log_path = paths.STUDIO_DATA / "real_bridge.log"
+    cmd = [python, "-m", "sim_engine.learning.real_bridge", "--port", str(bridge_port())] + (["--fake"] if fake else [])
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    with open(log_path, "wb") as log:
+        proc = subprocess.Popen(cmd, cwd=str(paths.ROOT), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _bridge_proc.update(proc=proc, fake=bool(fake))
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise ValueError(f"Cầu nối thoát ngay (mã {proc.returncode}). Nhật ký {log_path.name}: {_log_tail(log_path)}")
+        if bridge_alive(timeout=0.5):
+            return {"started": True, "managed": True, **bridge_call("/state", timeout=1.0)}
+        time.sleep(0.3)
+    stop_bridge()
+    raise ValueError(f"Cầu nối không trả lời sau {wait_s:.0f} giây. Nhật ký {log_path.name}: {_log_tail(log_path)}")
+
+
+def stop_bridge():
+    """Tắt cầu nối do Studio mở: ngắt kết nối tay trước (tắt lực), rồi dừng tiến trình."""
+    proc = _bridge_proc["proc"]
+    if proc is None or proc.poll() is not None:
+        _bridge_proc["proc"] = None
+        if bridge_alive():
+            raise ValueError("Cầu nối đang chạy ở cửa sổ khác (không phải do Studio mở). Bấm Ctrl+C trong cửa sổ đó để dừng.")
+        return {"stopped": False, "running": False}
+    bridge_call("/disconnect", {}, timeout=3.0)       # tay thật: ngắt kết nối = tắt lực, giải phóng cổng COM
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    _bridge_proc["proc"] = None
+    return {"stopped": True, "running": False}
+
+
+@atexit.register
+def _stop_bridge_on_exit():
+    if bridge_managed():
+        try:
+            stop_bridge()
+        except (ValueError, OSError):
+            pass
+
+
+# --- Phát kịch bản từ mô phỏng ra tay thật ---
+PLAY_MAX_POINTS = 4000          # trùng real_bridge.PLAY_MAX_POINTS
+PLAY_SPEED_RANGE = (0.1, 1.0)   # trùng real_bridge.PLAY_SPEED_RANGE
+
+
+def seed_trajectory(store, source, index):
+    """Quỹ đạo của một ván replay đổi sang đơn vị tay thật: {"points": [{6 khớp}], "dt": giây gốc giữa hai điểm, ...}.
+
+    Khung replay có "jq" (5 góc khớp, độ) và "fo" (độ mở hàm kẹp, rad). Đổi bằng real_units.sim_to_real: dấu và độ lệch từng khớp
+    CHƯA ĐO (config.REAL_JOINT_SIGN / REAL_JOINT_OFFSET_DEG) nên góc tay thật có thể lệch, xem sổ tay."""
+    payload = store.payload(source)
+    episode = store.episode(source, payload, index)
+    frames = episode.get("frames") or []
+    if len(frames) < 2:
+        raise ValueError("Ván này không có đủ khung hình để phát")
+    step_dt = float((payload.get("scene") or {}).get("step_dt") or 1 / 30)
+    stride = max(1, math.ceil(len(frames) / (PLAY_MAX_POINTS - 1)))
+    points = []
+    for frame in frames[::stride]:
+        real = real_units.sim_to_real([math.radians(a) for a in frame["jq"]], frame["fo"])
+        points.append({name: round(float(value), 3) for name, value in real.items()})
+    return {"points": points, "dt": round(step_dt * stride, 5), "seed": episode.get("seed"),
+            "name": episode.get("name", f"seed {episode.get('seed')}"), "success": episode.get("success")}
+
+
+def real_seed_plan(store, source, index, speed):
+    """Kế hoạch phát (để người dùng xem trước khi chạy): khoảng góc từng khớp, so với giới hạn của tay đang kết nối, thời lượng."""
+    if not PLAY_SPEED_RANGE[0] <= speed <= PLAY_SPEED_RANGE[1]:
+        raise ValueError(f"Tốc độ phát phải trong {PLAY_SPEED_RANGE[0]:g}-{PLAY_SPEED_RANGE[1]:g}")
+    traj = seed_trajectory(store, source, index)
+    pts = traj["points"]
+    limits = (bridge_call("/state", timeout=1.0).get("limits")) or {}
+    joints = {}
+    for name in pts[0]:
+        values = [p[name] for p in pts]
+        lim = limits.get(name)
+        outside = sum(1 for v in values if lim and (v < lim[0] - 1e-6 or v > lim[1] + 1e-6))
+        joints[name] = {"min": min(values), "max": max(values), "limit": lim, "clipped": round(outside / len(values), 3)}
+    return {"seed": traj["seed"], "name": traj["name"], "success": traj["success"], "points": len(pts),
+            "duration_s": round((len(pts) - 1) * traj["dt"] / speed, 1), "sim_duration_s": round((len(pts) - 1) * traj["dt"], 1),
+            "start": pts[0], "joints": joints, "have_limits": bool(limits)}
+
+
+def real_rest():
+    """POST /studio/real/rest: đích = tư thế nghỉ của Lab (config.HOME_QPOS_RAD, kẹp khép) đổi sang đơn vị tay thật.
+    Khác "Về Home" (tư thế lúc kết nối). Cầu nối vẫn kẹp giới hạn hiệu chuẩn và max_step; chiều / độ lệch sim→thật chưa đo."""
+    pose = real_units.sim_to_real(config.HOME_QPOS_RAD[:5], config.GRIPPER_REST_RAD)
+    return bridge_call("/target", {"joints": {k: round(float(v), 2) for k, v in pose.items()}}, timeout=2.0)
+
+
+def play_seed(store, body):
+    """POST /studio/real/play-seed {source, episode, speed}: dựng quỹ đạo rồi giao cho cầu nối phát (cầu nối còn kẹp giới hạn và max_step)."""
+    source, index, speed = str(body.get("source", "")), body.get("episode"), float(body.get("speed", 0.25))
+    if not isinstance(index, int) or isinstance(index, bool):
+        raise ValueError("episode phải là số nguyên")
+    if not PLAY_SPEED_RANGE[0] <= speed <= PLAY_SPEED_RANGE[1]:
+        raise ValueError(f"Tốc độ phát phải trong {PLAY_SPEED_RANGE[0]:g}-{PLAY_SPEED_RANGE[1]:g}")
+    traj = seed_trajectory(store, source, index)
+    label = f"seed {traj['seed']}" if traj["seed"] is not None else traj["name"]
+    return bridge_call("/play", {"points": traj["points"], "dt": traj["dt"], "speed": speed, "label": label}, timeout=10.0)
 
 
 def real_fk(lab, joints):
@@ -129,6 +282,8 @@ def handle_real_state(lab):
     state = bridge_call("/state", timeout=1.0)
     if state.get("joints"):
         state["sim"] = real_fk(lab, state["joints"])
+    state["managed"] = bridge_managed()                       # cầu nối do Studio mở (Studio tắt được)
+    state["can_start"] = Path(config.REAL_BRIDGE_PYTHON).is_file()   # có Python LeRobot để bật cầu nối
     return state
 
 
@@ -154,6 +309,8 @@ def handle_get(handler, lab, path, query):
             result = store.catalog()
         elif path == "/studio/runs":
             result = {"runs": store.list_runs()}
+        elif path == "/studio/real/seed-plan":
+            result = real_seed_plan(store, source, int(query.get("episode", "0")), float(query.get("speed", "0.25")))
         elif path == "/studio/case":
             result = scene_from_source(store, source, int(query.get("episode", "0")))
         elif path in ("/studio/replay-data", "/studio/replay-view"):
@@ -204,6 +361,16 @@ def handle_post(handler, lab):
                 raise ValueError("Nội dung phải là object")
             # connect có thể chậm (mở cổng, ghi hiệu chuẩn); lệnh khác phải nhanh
             result = bridge_call("/" + parts[3], body, timeout=15.0 if parts[3] == "connect" else 2.0)
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "rest":
+            result = real_rest()
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "play-seed":
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            result = play_seed(store, body)
+        elif len(parts) == 5 and parts[1:4] == ["studio", "real", "bridge"] and parts[4] in ("start", "stop"):
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            result = start_bridge(fake=bool(body.get("fake"))) if parts[4] == "start" else stop_bridge()
         elif handler.path == "/studio/lab/delete":                                   # xoá replay Lab gần nhất
             store.delete_lab()
             result = {"deleted": "lab"}

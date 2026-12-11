@@ -15,6 +15,9 @@ Mở HTTP chỉ trên 127.0.0.1 (mặc định cổng 8781). Studio chuyển ti�
   POST /enable                bật lực lại sau dừng khẩn (đích = vị trí hiện tại, không giật)
   POST /disconnect            ngắt (tắt lực)
   GET  /ports                 cổng serial đang cắm (Studio hỏi mỗi 2 giây để thấy ngay khi cắm / rút USB)
+  POST /play     {points, dt, speed?, label?}   phát một quỹ đạo (points: danh sách {6 khớp}, cách nhau dt giây gốc) với tốc độ speed (0,1-1;
+                              mặc định 0,25). Tay đi tới điểm đầu (qua max_step) rồi mới phát; đích vẫn bị kẹp giới hạn khớp. /state có "play"
+  POST /play_stop             dừng phát, giữ nguyên tại chỗ (như /hold). Dừng khẩn, ngắt, /hold, /home, /target cũng huỷ lần phát
   POST /tuning   {max_step?, motors?: {tên: {thanh ghi: số}}, reset?}
                               tinh chỉnh. max_step đổi ngay; thanh ghi động cơ (PID, gia tốc, giới hạn mô-men) là EEPROM nên CHỈ ghi
                               khi đã tắt lực. Tay thật: lưu theo id vào ~/.cache/sim_engine/real_tuning/<id>.json, kết nối lần sau
@@ -44,6 +47,13 @@ DEFAULT_MAX_STEP = 2.0   # độ (hoặc % kẹp) mỗi nhịp 30 Hz = 60 độ/
 ALLOWED_ORIGINS = ("http://127.0.0.1", "http://localhost")
 MAX_STEP_RANGE = (0.2, 6.0)   # 6 - 180 độ/giây; trên 6 khó kịp bấm dừng khẩn
 TELEMETRY_EVERY = 15          # đọc tải / nhiệt / điện áp mỗi 15 nhịp (2 lần/giây) để không làm chậm vòng 30 Hz
+# Phát kịch bản (quỹ đạo từ mô phỏng): bộ phát chạy trong vòng 30 Hz, chỉ ĐẶT ĐÍCH; đích vẫn bị kẹp giới hạn khớp và đi qua max_step
+PLAY_MAX_POINTS = 4000        # số điểm tối đa của một kịch bản
+PLAY_DT_RANGE = (0.005, 1.0)  # giây giữa hai điểm liên tiếp
+PLAY_SPEED_RANGE = (0.1, 1.0) # 10-100 % tốc độ gốc của mô phỏng
+PLAY_APPROACH_TOL = 4.0       # độ (hoặc % kẹp): tay tới sát điểm đầu rồi mới bắt đầu phát
+PLAY_APPROACH_TIMEOUT = 30.0  # giây chờ tay tới điểm đầu
+PLAY_BODY_LIMIT = 8_000_000   # byte của POST /play (4000 điểm x 6 khớp, ~1 MB; giới hạn 1 MB cũ làm kịch bản dài báo quá lớn); các POST khác tối đa 4096
 # Thanh ghi chỉnh được từ Studio: (nhỏ nhất, lớn nhất). Đều nằm vùng EEPROM của STS3215: LeRobot chỉ mở khoá ghi khi tắt lực.
 TUNING_REGISTERS = {
     "P_Coefficient": (0, 254),     # cứng: cao bám đích nhanh nhưng dễ rung
@@ -145,6 +155,14 @@ def load_tuning(robot_id: str) -> dict:
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {"max_step": data.get("max_step"), "motors": clamp_tuning(data.get("motors", {}))}
+
+
+def interpolate(points: list, index: float) -> dict:
+    """Điểm ở vị trí `index` (số thực) trên danh sách điểm, nội suy tuyến tính giữa hai điểm kề."""
+    i = min(int(index), len(points) - 2)
+    f = min(1.0, max(0.0, index - i))
+    a, b = points[i], points[i + 1]
+    return {n: a[n] + (b[n] - a[n]) * f for n in a}
 
 
 def step_toward(current: dict, target: dict, max_step: float) -> dict:
@@ -281,6 +299,7 @@ class Bridge:
         self.tuning = self.telemetry = None
         self.present = self.command = self.target = self.home = None
         self.error, self.estopped, self.hz = "", False, 0.0
+        self.play_job, self.play_last = None, ""     # kịch bản đang phát / lý do kết thúc lần phát trước ("done", "stopped", ...)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -303,8 +322,61 @@ class Bridge:
             self.home = dict(self.present)
             self.error, self.estopped = "", False
 
+    def _cancel_play(self, reason: str):
+        if self.play_job is not None:
+            self.play_job, self.play_last = None, reason
+
+    def play(self, points, dt, speed=0.25, label=""):
+        """Phát một quỹ đạo (danh sách điểm 6 khớp, cách nhau dt giây gốc) với tốc độ `speed` x. Tay đi tới điểm đầu trước (qua max_step),
+        tới sát rồi mới phát. Đích luôn bị kẹp giới hạn khớp của tay. Dừng khẩn / giữ nguyên / ngắt / kéo thanh trượt đều huỷ lần phát."""
+        if not isinstance(points, list) or not 2 <= len(points) <= PLAY_MAX_POINTS:
+            raise ValueError(f"Kịch bản cần 2-{PLAY_MAX_POINTS} điểm")
+        dt, speed = float(dt), float(speed)
+        if not PLAY_DT_RANGE[0] <= dt <= PLAY_DT_RANGE[1]:
+            raise ValueError(f"dt phải trong {PLAY_DT_RANGE[0]}-{PLAY_DT_RANGE[1]} giây")
+        if not PLAY_SPEED_RANGE[0] <= speed <= PLAY_SPEED_RANGE[1]:
+            raise ValueError(f"Tốc độ phát phải trong {PLAY_SPEED_RANGE[0]:g}-{PLAY_SPEED_RANGE[1]:g} (x tốc độ gốc)")
+        with self.lock:
+            self._require(active=True)
+            clean, clipped = [], 0
+            for p in points:
+                if not isinstance(p, dict) or any(n not in p for n in JOINTS):
+                    raise ValueError("Mỗi điểm phải có đủ 6 khớp")
+                raw = {n: float(p[n]) for n in JOINTS}
+                if not all(math.isfinite(v) for v in raw.values()):
+                    raise ValueError("Có góc không phải số hữu hạn")
+                safe = clamp_joints(raw, self.arm.limits)
+                clipped += any(abs(safe[n] - raw[n]) > 1e-6 for n in JOINTS)
+                clean.append(safe)
+            self.play_job = {"points": clean, "dt": dt, "speed": speed, "label": str(label)[:80], "phase": "approach",
+                             "index": 0.0, "started": time.monotonic(), "clipped": clipped}
+            self.play_last = ""
+            self.target = dict(clean[0])
+
+    def _advance_play(self, tick: float):
+        """Gọi trong vòng điều khiển (đang giữ self.lock): đặt đích theo tiến độ phát."""
+        job = self.play_job
+        pts = job["points"]
+        if job["phase"] == "approach":
+            if all(abs(self.present[n] - pts[0][n]) <= PLAY_APPROACH_TOL for n in JOINTS):
+                job["phase"], job["index"] = "run", 0.0
+            elif time.monotonic() - job["started"] > PLAY_APPROACH_TIMEOUT:
+                self._cancel_play(f"Tay không tới được điểm đầu sau {PLAY_APPROACH_TIMEOUT:.0f} giây (kiểm tra nguồn, vật cản, đồ đổi đơn vị)")
+                self.target = dict(self.present)
+                return
+            else:
+                self.target = dict(pts[0])
+                return
+        job["index"] += tick * job["speed"] / job["dt"]
+        if job["index"] >= len(pts) - 1:
+            self.target = dict(pts[-1])
+            self._cancel_play("done")
+        else:
+            self.target = interpolate(pts, job["index"])
+
     def disconnect(self):
         with self.lock:
+            self._cancel_play("disconnected")
             if self.arm is not None:
                 try:
                     self.arm.close()
@@ -316,21 +388,25 @@ class Bridge:
     def set_target(self, joints: dict):
         with self.lock:
             self._require(active=True)
+            self._cancel_play("manual")
             self.target = {**self.target, **clamp_joints(joints, self.arm.limits)}
 
     def go_home(self):
         with self.lock:
             self._require(active=True)
+            self._cancel_play("manual")
             self.target = dict(self.home)
 
     def hold(self):
         with self.lock:
             self._require(active=True)
+            self._cancel_play("stopped")
             self.target = dict(self.present)
             self.command = dict(self.present)
 
     def estop(self):
         with self.lock:           # không _require: dừng khẩn luôn được bấm
+            self._cancel_play("estop")
             self.estopped = True
             if self.arm is not None:
                 self.arm.set_torque(False)
@@ -378,7 +454,14 @@ class Bridge:
 
     def state(self) -> dict:
         with self.lock:
-            return {"mode": "fake" if self.fake else "real", "connected": self.arm is not None,
+            play = None
+            if self.play_job:
+                job, n = self.play_job, len(self.play_job["points"])
+                play = {"active": True, "phase": job["phase"], "label": job["label"], "speed": job["speed"], "total": n,
+                        "clipped": job["clipped"], "progress": round(min(1.0, job["index"] / (n - 1)), 4),
+                        "duration_s": round((n - 1) * job["dt"] / job["speed"], 1)}
+            return {"play": play, "play_last": self.play_last,
+                    "mode": "fake" if self.fake else "real", "connected": self.arm is not None,
                     "port": self.arm.port if self.arm else None,
                     "torque": bool(self.arm and self.arm.torque), "estopped": self.estopped, "joints": self.present,
                     "target": self.target, "home": self.home, "error": self.error, "hz": round(self.hz, 1),
@@ -407,6 +490,8 @@ class Bridge:
                     try:
                         self.present = self.arm.read()
                         if self.arm.torque and not self.estopped and self.target:
+                            if self.play_job:
+                                self._advance_play(period)
                             self.command = step_toward(self.command, self.target, self.max_step)
                             self.arm.write(self.command)
                         if count % TELEMETRY_EVERY == 0:
@@ -452,14 +537,18 @@ def make_handler(bridge: Bridge):
                 self.send_error(415)
                 return
             try:
+                path = urlparse(self.path).path
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 <= length <= 4096:
+                if not 0 <= length <= (PLAY_BODY_LIMIT if path == "/play" else 4096):
                     raise ValueError("Yêu cầu quá lớn")
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("Nội dung phải là object")
-                path = urlparse(self.path).path
-                if path == "/connect":
+                if path == "/play":
+                    bridge.play(body.get("points"), body.get("dt", 1 / 30), body.get("speed", 0.25), body.get("label", ""))
+                elif path == "/play_stop":
+                    bridge.hold()
+                elif path == "/connect":
                     bridge.connect(str(body.get("port", "FAKE")), str(body.get("id", "my_follower")))
                 elif path == "/disconnect":
                     bridge.disconnect()

@@ -3,11 +3,13 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Code,
   Group,
   Kbd,
   Loader,
   NumberInput,
+  Progress,
   Select,
   SimpleGrid,
   Slider,
@@ -23,12 +25,13 @@ import { Panel } from "../components/Panel";
 import { SceneView } from "../components/LazySceneView";
 import { useStudio } from "../studio/StudioContext";
 import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, statusOf, statusText, telemetryLevel, throttle } from "../studio/realArm";
-import type { RealJoints, RealState, SerialPort } from "../studio/realArm";
+import type { RealJoints, RealState, SeedPlan, SerialPort } from "../studio/realArm";
 
 const POLL_MS = 100; // hỏi trạng thái 10 lần/giây
 const SEND_MS = 100; // gửi đích tối đa 10 lần/giây khi kéo thanh trượt
 const PORTS_MS = 2000; // quét cổng USB mỗi 2 giây: cắm / rút tay là thấy ngay
 const STORAGE = "sim-studio-real-arm-v1";
+const PLAY_REASON: Record<string, string> = { done: "xong", stopped: "đã dừng", estop: "dừng khẩn", manual: "bạn kéo tay / về Home", disconnected: "ngắt kết nối", timeout: "không tới được điểm đầu" };
 
 function loadConn() {
   try {
@@ -205,7 +208,11 @@ export default function RealArmScreen() {
             <Stack p="sm" gap="xs">
               {fake && (
                 <Alert color="grape" p="xs" title="Giả lập: không điều khiển động cơ nào">
-                  <Text size="xs">Cầu nối đang chạy với --fake. Muốn dùng tay thật: Ctrl+C cầu nối, chạy lại không có --fake.</Text>
+                  <Text size="xs">
+                    {state?.managed
+                      ? "Cầu nối đang chạy với --fake. Muốn dùng tay thật: Tắt cầu nối, rồi Bật cầu nối (tay thật)."
+                      : "Cầu nối đang chạy với --fake. Muốn dùng tay thật: Ctrl+C cầu nối, chạy lại không có --fake."}
+                  </Text>
                 </Alert>
               )}
               {notice && (
@@ -215,11 +222,50 @@ export default function RealArmScreen() {
               )}
               {state?.bridge === false && (
                 <Alert color="gray" p="xs" title="Cầu nối chưa chạy">
-                  <Text size="xs">Chạy ở thư mục VLA (thêm --fake để thử không cần tay):</Text>
-                  <Code block mt={4} fz={11}>
-                    {"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.real_bridge"}
-                  </Code>
+                  <Text size="xs">
+                    Cầu nối là tiến trình nối Studio với tay thật (chạy trong môi trường LeRobot). Bật trước khi kết nối. Tay thật cần nguồn
+                    và USB đã cắm; đừng chạy cùng lúc với lerobot-teleoperate (tranh cổng COM).
+                  </Text>
+                  <Group gap="xs" mt={6}>
+                    <Button
+                      size="xs"
+                      leftSection={<PlugZap size={14} />}
+                      loading={busy === "bridge/start"}
+                      disabled={busy !== "" || state.can_start === false}
+                      onClick={() => command("bridge/start", { fake: false })}
+                    >
+                      Bật cầu nối (tay thật)
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      disabled={busy !== "" || state.can_start === false}
+                      onClick={() => command("bridge/start", { fake: true })}
+                    >
+                      Bật giả lập (thử, không cần tay)
+                    </Button>
+                  </Group>
+                  {state.can_start === false && (
+                    <>
+                      <Text size="xs" c="red" mt={6}>
+                        Không thấy Python LeRobot (D:/vla/venv-lerobot). Đặt biến SIM_REAL_PYTHON rồi mở lại Studio, hoặc chạy tay ở thư mục VLA:
+                      </Text>
+                      <Code block mt={4} fz={11}>
+                        {"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.real_bridge"}
+                      </Code>
+                    </>
+                  )}
                 </Alert>
+              )}
+              {state?.managed && !state.connected && (
+                <Group justify="space-between" gap="xs">
+                  <Text size="xs" c="dimmed">
+                    Cầu nối do Studio mở.
+                  </Text>
+                  <Button size="compact-xs" variant="subtle" color="gray" loading={busy === "bridge/stop"} disabled={busy !== ""} onClick={() => command("bridge/stop")}>
+                    Tắt cầu nối
+                  </Button>
+                </Group>
               )}
               {message && (
                 <Alert color="red" p="xs" title="Cầu nối báo lỗi" withCloseButton onClose={() => setMessage("")}>
@@ -283,6 +329,9 @@ export default function RealArmScreen() {
               <Group gap="xs">
                 <Button size="xs" leftSection={<Home size={14} />} variant="light" disabled={!status.canMove} loading={busy === "home"} onClick={() => command("home")}>
                   Về Home
+                </Button>
+                <Button size="xs" leftSection={<Home size={14} />} variant="light" color="gray" disabled={!status.canMove} loading={busy === "rest"} onClick={() => command("rest")}>
+                  Vị trí nghỉ (Lab)
                 </Button>
                 <Button size="xs" leftSection={<Hand size={14} />} variant="default" disabled={!status.canMove} loading={busy === "hold"} onClick={() => command("hold")}>
                   Giữ nguyên
@@ -361,6 +410,7 @@ export default function RealArmScreen() {
               <Tabs.Tab value="angles">Góc khớp</Tabs.Tab>
               <Tabs.Tab value="motors">Động cơ</Tabs.Tab>
               <Tabs.Tab value="tuning">Tinh chỉnh</Tabs.Tab>
+              <Tabs.Tab value="play">Kịch bản</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="angles">
           <Table striped fz="sm" className="real-joint-table">
@@ -403,6 +453,9 @@ export default function RealArmScreen() {
             </Tabs.Panel>
             <Tabs.Panel value="tuning">
               <TuningPanel state={state} busy={busy} command={command} />
+            </Tabs.Panel>
+            <Tabs.Panel value="play">
+              <PlayPanel state={state} busy={busy} command={command} />
             </Tabs.Panel>
           </Tabs>
         </Panel>
@@ -453,6 +506,178 @@ function MotorTable({ state }: { state: RealState | null }) {
         {state?.mode === "fake" && " Giả lập: số đo là số giả."}
       </Text>
     </>
+  );
+}
+
+// Kịch bản: nạp quỹ đạo của một ván trong sim (theo seed) để tay thật làm theo. Cầu nối kẹp giới hạn hiệu chuẩn + tốc độ,
+// tay đi tới điểm đầu trước rồi mới chạy. Chiều / độ lệch sim→thật (config.REAL_*) CHƯA đo nên phải xem kế hoạch và canh tay.
+function PlayPanel({
+  state,
+  busy,
+  command,
+}: {
+  state: RealState | null;
+  busy: string;
+  command: (name: string, body?: object) => Promise<void>;
+}) {
+  const { catalog } = useStudio();
+  const [source, setSource] = useState<string | null>(null),
+    [episode, setEpisode] = useState<string | null>(null),
+    [speed, setSpeed] = useState(25),
+    [plan, setPlan] = useState<SeedPlan | null>(null),
+    [err, setErr] = useState(""),
+    [ready, setReady] = useState(false),
+    [loading, setLoading] = useState(false);
+  const sources = catalog.sources.filter((s) => s.episodes.length);
+  const src = sources.find((s) => s.id === source) ?? null;
+  useEffect(() => {
+    if (!source && sources.length) setSource(sources[0].id);
+  }, [sources, source]);
+  // Đổi lựa chọn thì bỏ kế hoạch cũ và bỏ xác nhận: phải xem lại rồi mới chạy
+  useEffect(() => {
+    setPlan(null);
+    setReady(false);
+    setErr("");
+  }, [source, episode, speed]);
+
+  const play = state?.play,
+    last = state?.play_last;
+  const running = !!play?.active;
+  const torqueOn = !!state?.connected && !!state.torque && !state.estopped;
+  const preview = async () => {
+    if (!source || episode === null) return;
+    setLoading(true);
+    setErr("");
+    try {
+      const r = await api<SeedPlan & { error?: string }>(
+        `/studio/real/seed-plan?source=${encodeURIComponent(source)}&episode=${episode}&speed=${speed / 100}`,
+      );
+      if (r.error) setErr(r.error);
+      else setPlan(r);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const worst = plan ? Math.max(...Object.values(plan.joints).map((j) => j.clipped)) : 0;
+
+  return (
+    <Stack p="sm" gap="sm">
+      <Alert color="yellow" variant="light" icon={<ShieldAlert size={16} />} p="xs">
+        <Text size="xs">
+          Chiều và độ lệch sim→thật (<Code>config.REAL_JOINT_SIGN</Code>, <Code>REAL_JOINT_OFFSET_DEG</Code>) chưa đo. Thử lần đầu với tốc
+          độ 10-25%, tay đặt xa vật cản, tay kia sẵn sàng bấm <Kbd>Esc</Kbd>.
+        </Text>
+      </Alert>
+      <Select
+        size="xs"
+        label="Nguồn replay"
+        data={sources.map((s) => ({ value: s.id, label: `${s.title} (${s.episodes.length})` }))}
+        value={source}
+        onChange={(v) => {
+          setSource(v);
+          setEpisode(null);
+        }}
+        allowDeselect={false}
+        comboboxProps={{ withinPortal: true }}
+      />
+      <Select
+        size="xs"
+        label="Seed"
+        placeholder="Chọn seed"
+        searchable
+        data={(src?.episodes ?? []).map((e) => ({
+          value: String(e.index),
+          label: `${e.seed ?? e.name} · ${e.success ? "thành công" : "hỏng"} · ${e.steps} bước`,
+        }))}
+        value={episode}
+        onChange={setEpisode}
+        comboboxProps={{ withinPortal: true }}
+      />
+      <div>
+        <Text size="xs" mb={4}>
+          Tốc độ phát: {speed}% thời gian thật của sim
+        </Text>
+        <Slider min={10} max={100} step={5} value={speed} onChange={setSpeed} />
+      </div>
+      <Button size="xs" variant="light" disabled={episode === null} loading={loading} onClick={preview}>
+        Xem kế hoạch
+      </Button>
+      {err && <Text size="xs" c="red">{err}</Text>}
+      {plan && (
+        <>
+          <Text size="xs" c="dimmed">
+            {plan.name}: {plan.points} điểm, {plan.duration_s}s trên tay (sim {plan.sim_duration_s}s).
+            {!plan.have_limits && " Chưa kết nối tay nên chưa so được với giới hạn."}
+          </Text>
+          <Table fz="xs" className="real-joint-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Khớp</Table.Th>
+                <Table.Th>Kịch bản</Table.Th>
+                <Table.Th>Giới hạn tay</Table.Th>
+                <Table.Th>Bị kẹp</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {REAL_JOINTS.map((j) => {
+                const p = plan.joints[j.name];
+                if (!p) return null;
+                return (
+                  <Table.Tr key={j.name}>
+                    <Table.Td>{j.label}</Table.Td>
+                    <Table.Td>{p.min.toFixed(0)} … {p.max.toFixed(0)}</Table.Td>
+                    <Table.Td>{p.limit ? `${p.limit[0].toFixed(0)} … ${p.limit[1].toFixed(0)}` : "—"}</Table.Td>
+                    <Table.Td c={p.clipped > 0.05 ? "red" : undefined}>{Math.round(p.clipped * 100)}%</Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+          {worst > 0.05 && (
+            <Text size="xs" c="red">
+              Có khớp bị kẹp hơn 5% thời gian: kịch bản vượt giới hạn hiệu chuẩn, nhiều khả năng do chiều / độ lệch sim→thật chưa đúng.
+            </Text>
+          )}
+        </>
+      )}
+      <Checkbox
+        size="xs"
+        checked={ready}
+        disabled={!plan || !torqueOn || running}
+        onChange={(e) => setReady(e.currentTarget.checked)}
+        label="Đã dọn vùng làm việc, tay kia sẵn sàng dừng khẩn"
+      />
+      {!torqueOn && <Text size="xs" c="dimmed">Cần kết nối tay và bật lực mới chạy được.</Text>}
+      <Group gap="xs">
+        <Button
+          size="xs"
+          color="teal"
+          disabled={!plan || !ready || !torqueOn || running}
+          loading={busy === "play-seed"}
+          onClick={() => command("play-seed", { source, episode: Number(episode), speed: speed / 100 })}
+        >
+          Chạy trên tay
+        </Button>
+        <Button size="xs" color="red" variant="light" disabled={!running} onClick={() => command("play_stop")}>
+          Dừng
+        </Button>
+      </Group>
+      {running && play && (
+        <div>
+          <Text size="xs">
+            {play.label}: {play.phase === "approach" ? "đang đưa tay về điểm đầu" : "đang chạy"} ({Math.round((play.progress ?? 0) * 100)}%)
+          </Text>
+          <Progress value={(play.progress ?? 0) * 100} size="sm" mt={4} />
+        </div>
+      )}
+      {!running && !!last && (
+        <Text size="xs" c="dimmed">
+          Lần phát trước kết thúc: {PLAY_REASON[last] ?? last}
+        </Text>
+      )}
+    </Stack>
   );
 }
 

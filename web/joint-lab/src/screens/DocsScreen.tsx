@@ -153,7 +153,7 @@ export default function DocsScreen() {
   );
 
   return (
-    <div className="standard-screen docs-screen">
+    <div className={`standard-screen docs-screen${isReport ? " docs-screen-report" : ""}`}>
       <div className="screen-toolbar">
         <div>
           <Text fw={600}>Hướng dẫn</Text>
