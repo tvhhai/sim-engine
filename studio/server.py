@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 import mujoco
 import numpy as np
 
-from .. import config, paths
+from .. import config, paths, real_units
 from ..env import SO101PickPlaceEnv
 from ..tools.make_replay import arm_model_export, bowl_geom_list, pick_scan_points, unreachable_region
 from .api import handle_get as studio_get, handle_post as studio_post
@@ -883,6 +883,7 @@ def main():
     ap.add_argument("--no-open", action="store_true", help="không tự mở trình duyệt")
     ap.add_argument("--recompute-reach", action="store_true", help="tính lại vùng với tới (mặc định dùng file results/reach_envelope.json nếu có)")
     args = ap.parse_args()
+    real_units.load_mapping()    # bảng đối chiếu sim<->thật đã đo (results/studio/real_map.json), nếu có
     lab = Lab()
     threading.Thread(target=lab.ensure_reach, kwargs={"force": args.recompute_reach}, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(lab))

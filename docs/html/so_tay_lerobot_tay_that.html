@@ -337,6 +337,40 @@ rồi mới chạy; <b>Dừng</b>, Esc, kéo thanh trượt hay Home đều hu�
 của replay, đổi qua <code>real_units.sim_to_real</code>, rồi cầu nối còn kẹp giới hạn và <code>max_step</code>. API:
 <code>GET /studio/real/seed-plan</code>, <code>POST /studio/real/play-seed</code>, <code>POST /studio/real/play_stop</code>.</p>
 <p>Nút <b>Vị trí nghỉ (Lab)</b> đưa tay về tư thế nghỉ của Lab (<code>config.HOME_QPOS_RAD</code>, kẹp khép); khác <b>Về Home</b> (tư thế lúc kết nối). Báo "Yêu cầu quá lớn" khi chạy kịch bản nghĩa là cầu nối đang chạy là bản cũ (chưa có <code>/play</code>): Ngắt, tắt cầu nối rồi bật lại.</p>
+<h3>Thẻ Đối chiếu (khớp sim với tay thật)</h3>
+<p>Chọn seed, kéo thanh trượt qua từng bước: bảng hiện góc sim, giá trị quy đổi gửi cho tay, góc đo được và độ lệch (đỏ khi lệch quá 3° / 5 đơn vị kẹp).
+<b>Đưa tay tới bước này</b> đặt đích bằng giá trị quy đổi. Bảng đối chiếu <code>góc sim = dấu x góc thật + độ lệch</code> (và hai đầu kẹp 0-100) sửa được ngay trong thẻ,
+lưu ở <code>results/studio/real_map.json</code>, nạp lại mỗi lần mở Studio và áp cho cả thẻ Kịch bản.</p>
+<ol class="steps">
+  <li>Chọn bước dễ nhận trong sim (kẹp chạm bàn), bấm <b>Đưa tay tới bước này</b>.</li>
+  <li>Kéo thanh trượt từng khớp cho tay thật trông giống cảnh sim, bấm <b>Lấy độ lệch</b> ở khớp đó.</li>
+  <li>Kẹp: đặt kẹp thật bằng độ mở trong sim rồi <b>Lấy giá trị đo</b> cho đầu khép / mở. Cuối cùng <b>Lưu bảng</b>.</li>
+</ol>
+<p>Thẻ Tinh chỉnh có biểu tượng (i) giải thích từng thông số, phạm vi và mặc định. <code>Goal_Velocity</code> không nằm trong thẻ này (xem <code>check_real_arms speed</code>).</p>
+<h3>Đo độ lệch sim ↔ thật và đồng bộ nhiều điểm</h3>
+<p>Mỗi lần phát kịch bản, cầu nối ghi đích (quỹ đạo sim) và góc đo được mỗi nhịp 30 Hz, rồi thống kê từng khớp:</p>
+<div class="table-wrap"><table>
+<tr><th>Số đo</th><th>Nghĩa</th></tr>
+<tr><td>Lệch RMS / lớn nhất</td><td>Sai số bình phương trung bình / lớn nhất giữa góc đo được và đích cùng thời điểm</td></tr>
+<tr><td>Lệch hệ thống</td><td>Trung bình có dấu. Khác 0 nhiều: sai độ lệch / dấu trong bảng đối chiếu, hoặc võng do trọng lực</td></tr>
+<tr><td>Trễ</td><td>Dịch đường đo được sớm bao nhiêu thì khớp đích nhất</td></tr>
+<tr><td>RMS sau bù trễ</td><td>Phần lệch không do trễ: biên độ, hình học. Trễ lớn mà số này nhỏ = tay chỉ chậm</td></tr>
+<tr><td>Rung</td><td>Độ lệch chuẩn đạo hàm bậc hai của góc đo được, so với của đích. Cao hơn nhiều = P quá cao hoặc D thấp</td></tr>
+</table></div>
+<p>Mỗi lần đo lưu một dòng ở <code>results/studio/real_measure.jsonl</code> kèm thông số lúc đó (tốc độ phát, max_step, toàn bộ PID / gia tốc / Goal_Velocity, bảng đối chiếu,
+ghi chú bạn gõ) và CSV thô ở <code>results/studio/play_logs/</code>. Mục "Nhật ký đo" trong thẻ xếp các lần gần nhất để so trước / sau khi đổi thông số.</p>
+<p><b>Đồng bộ nhiều điểm (thẻ Đối chiếu).</b> Mục tiêu là sai số thấp nhất, không cần tuyệt đối:</p>
+<ol class="steps">
+  <li>Chọn seed, bấm các <b>Bước gợi ý</b> (các bước khác nhau nhất trong ván), mỗi bước bấm <b>Đưa tay tới bước này</b>.</li>
+  <li>Chỉnh thanh trượt cho tay thật giống tư thế sim: đo độ cao đầu kẹp bằng thước so với số mm hiện trên thẻ, hàm mở đúng độ. Bấm <b>Ghi điểm này</b> (4-6 điểm rải rộng).</li>
+  <li><b>Tính bảng</b>: tìm dấu và độ lệch từng khớp (bình phương tối thiểu) và hai đầu kẹp. <b>Sai số dư</b> là sai số thấp nhất đạt được; trên 3° nghĩa là các điểm mâu thuẫn nhau.</li>
+  <li><b>Lưu bảng</b>, kiểm chéo bằng một bước chưa ghi (cột Lệch), rồi phát kịch bản chậm và xem số đo.</li>
+</ol>
+<p>Thẻ Tinh chỉnh (đều đọc từ tay khi kết nối): P, I, D, Gia tốc, Mô-men tối đa, Gia tốc tối đa, Trần tốc độ (<code>Goal_Velocity</code>), Vùng chết (+/−), Dòng bảo vệ,
+Mô-men khi quá tải, Trễ phản hồi. Chỗ chưa biết số mặc định của LeRobot thì ghi "không đặt". Nút <b>Tắt lực</b> chỉ bấm được khi tay ở tư thế nghỉ hoặc Home.</p>
+<p><b>Hub / USB lỏng, báo "đã kết nối" mà giao diện vẫn hiện nút Kết nối.</b> Cầu nối tự ngắt sau khoảng 3 giây đọc lỗi liên tục (hiện khung "Đã ngắt kết nối" kèm lý do) để nhả cổng COM;
+<code>/state</code> không còn chờ khoá của vòng điều khiển nên giao diện không tưởng cầu nối chết; kết nối thất bại giữa chừng không để lại trạng thái nửa vời. Nếu vẫn kẹt, dùng
+<b>Đặt lại và kết nối lại</b> (ngắt kết nối cũ rồi nối lại) hoặc <b>Dọn kết nối cũ</b>.</p>
 <div class="warn"><p><b>Chưa kiểm chứng trên tay thật.</b> Chiều và độ lệch sim → thật (<code>config.REAL_JOINT_SIGN</code>, <code>REAL_JOINT_OFFSET_DEG</code>) đang là mặc định, chưa đo.
 Đã thử bằng tay giả (<code>--fake</code>) và test tự động; lần đầu trên tay thật: tốc độ 10-25%, vùng làm việc trống. Nếu bảng kế hoạch báo bị kẹp nhiều thì gần như chắc chắn
 chiều / độ lệch sai: đo lại trước khi chạy.</p></div>

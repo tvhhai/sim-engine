@@ -27,6 +27,18 @@ export type PlayInfo = {
   duration_s?: number;
   reason?: string;
 };
+export type Mapping = { sign: number[]; offset_deg: number[]; gripper_closed: number; gripper_open: number };
+export type SeedStep = { i: number; t: number; sim_deg: number[]; sim_grip_rad: number; real: RealJoints; ee_h_mm?: number };
+export type SeedSteps = {
+  seed: number | null;
+  name: string;
+  frames: number;
+  stride: number;
+  step_dt: number;
+  steps: SeedStep[];
+  mapping: Mapping;
+  grip_rad: [number, number]; // góc kẹp sim khi khép / mở hết
+};
 export type SeedPlan = {
   seed: number | null;
   name: string;
@@ -39,6 +51,10 @@ export type SeedPlan = {
   joints: Record<string, { min: number; max: number; limit: [number, number] | null; clipped: number }>;
 };
 export type RealState = {
+  notice?: string; // lý do cầu nối vừa tự ngắt (USB đứt...)
+  busy?: boolean; // cầu nối đang chờ động cơ, trả trạng thái cũ
+  play_report?: (Measurement & { error?: string }) | null;
+  safe_off?: { ok: boolean; reason: string }; // tắt lực chỉ được khi tay ở tư thế nghỉ
   play?: PlayInfo | null;
   play_last?: string; // lý do kết thúc lần phát trước: done, stopped, estop, manual, disconnected
   error?: string;
@@ -111,6 +127,13 @@ export const TUNING_FIELDS = [
   { reg: "I_Coefficient", label: "I (bù lệch)", hint: "Bù sai lệch tĩnh lâu dài; LeRobot để 0" },
   { reg: "Acceleration", label: "Gia tốc", hint: "Đơn vị 100 bước/s²; 0 = không giới hạn. Thấp: khởi động / dừng êm" },
   { reg: "Max_Torque_Limit", label: "Mô-men tối đa", hint: "Đơn vị 0,1 % (1000 = 100 %). Hạ để kẹp không bóp quá tay / không cháy" },
+  { reg: "CW_Dead_Zone", label: "Vùng chết (+)", hint: "Bước 0,088°. Sai lệch nhỏ hơn số này thì động cơ không chỉnh nữa: tăng để bớt rung / hunting quanh đích, nhưng tay kém chính xác hơn" },
+  { reg: "CCW_Dead_Zone", label: "Vùng chết (−)", hint: "Như vùng chết (+), cho chiều ngược lại" },
+  { reg: "Protection_Current", label: "Dòng bảo vệ", hint: "Đơn vị ~6,5 mA. Vượt ngưỡng lâu thì động cơ nhả lực. LeRobot chỉ đặt 250 cho kẹp (khi kẹp vật cứng)" },
+  { reg: "Overload_Torque", label: "Mô-men khi quá tải", hint: "% mô-men giữ lại khi động cơ báo quá tải. LeRobot đặt 25 cho kẹp" },
+  { reg: "Return_Delay_Time", label: "Trễ phản hồi", hint: "Đơn vị 2 µs. 0 = động cơ trả lời ngay: đọc góc nhanh nhất, ít trễ vòng điều khiển" },
+  { reg: "Maximum_Acceleration", label: "Gia tốc tối đa", hint: "Trần gia tốc của động cơ, LeRobot đặt 254" },
+  { reg: "Goal_Velocity", label: "Trần tốc độ", hint: "Bước/giây, 100 ~ 8,8 °/s; 0 = không giới hạn. LeRobot không đặt; nếu tay chậm hơn leader thì kiểm tra số này" },
 ] as const;
 
 export const CONTROL_HZ = 30;
@@ -144,4 +167,87 @@ export function telemetryLevel(t: Telemetry): "ok" | "warn" | "danger" {
   if (t.status) return "danger";
   if (Math.abs(t.load) > 70 || t.temperature > 55) return "warn";
   return "ok";
+}
+
+// --- Đo / đồng bộ sim <-> thật ---
+export type JointStat = { rms: number; max: number; mean: number; lag_s: number; rms_lag: number; jitter: number; jitter_target: number };
+export type Measurement = {
+  id: string;
+  label: string;
+  reason: string;
+  speed: number;
+  mode: string;
+  max_step: number;
+  clipped_points: number;
+  duration_s: number;
+  samples: number;
+  csv?: string;
+  error?: string;
+  joints: Record<string, JointStat>;
+  tuning?: Tuning | null;
+  meta?: { note?: string; mapping?: Mapping; seed?: number | null };
+};
+
+export type Anchor = { i: number; sim_deg: number[]; sim_grip_rad: number; real: RealJoints; ee_h_mm?: number };
+
+// Chọn k bước khác nhau nhất trong không gian khớp sim (lấy xa nhất lần lượt), bắt đầu từ bước đầu: các điểm đối chiếu rải đều thì bảng khớp tốt hơn
+export function suggestSteps(steps: SeedStep[], k: number): number[] {
+  if (!steps.length) return [];
+  const vec = (st: SeedStep) => [...st.sim_deg, st.sim_grip_rad * 60];
+  const dist = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]));
+  const chosen = [0];
+  while (chosen.length < Math.min(k, steps.length)) {
+    let best = -1,
+      bestD = -1;
+    steps.forEach((st, i) => {
+      const d = Math.min(...chosen.map((c) => dist(vec(st), vec(steps[c]))));
+      if (d > bestD) (bestD = d), (best = i);
+    });
+    chosen.push(best);
+  }
+  return chosen;
+}
+
+const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+const rmsOf = (a: number[]) => Math.sqrt(a.reduce((x, y) => x + y * y, 0) / a.length);
+
+// Khớp bảng đối chiếu từ các điểm đã ghi (góc sim, góc thật đo được lúc tay giống cảnh sim).
+// Mỗi khớp: góc sim = dấu x góc thật + độ lệch. Có >= 2 điểm mà góc thật đổi hơn 10° thì chọn dấu có sai số nhỏ hơn, không thì giữ dấu cũ.
+// Kẹp: thật = a + b x phần trăm mở của sim (cần >= 2 điểm với độ mở khác nhau > 0,2); khép = a, mở = a + b.
+// Trả bảng mới + sai số dư RMS từng khớp (độ): số này là sai số thấp nhất đạt được với các điểm đó.
+export function fitMapping(anchors: Anchor[], cur: Mapping, gripRad: [number, number]) {
+  const names = REAL_JOINTS.map((j) => j.name);
+  const sign = [...cur.sign],
+    offset = [...cur.offset_deg],
+    resid: number[] = [];
+  for (let j = 0; j < 5; j++) {
+    const q = anchors.map((a) => a.sim_deg[j]),
+      r = anchors.map((a) => a.real[names[j]]);
+    const err = (s: number) => {
+      const off = mean(q.map((v, i) => v - s * r[i]));
+      return { off, rms: rmsOf(q.map((v, i) => v - s * r[i] - off)) };
+    };
+    const span = Math.max(...r) - Math.min(...r);
+    let s = cur.sign[j];
+    if (anchors.length >= 2 && span > 10) s = err(1).rms <= err(-1).rms ? 1 : -1;
+    const f = err(s);
+    sign[j] = s;
+    offset[j] = Math.round(f.off * 10) / 10;
+    resid.push(Math.round(f.rms * 10) / 10);
+  }
+  let closed = cur.gripper_closed,
+    open = cur.gripper_open,
+    gripFit = false;
+  const frac = anchors.map((a) => (a.sim_grip_rad - gripRad[0]) / (gripRad[1] - gripRad[0]));
+  const g = anchors.map((a) => a.real.gripper);
+  if (anchors.length >= 2 && Math.max(...frac) - Math.min(...frac) > 0.2) {
+    const mf = mean(frac),
+      mg = mean(g);
+    const b = frac.reduce((x, f, i) => x + (f - mf) * (g[i] - mg), 0) / frac.reduce((x, f) => x + (f - mf) ** 2, 0);
+    const a = mg - b * mf;
+    closed = Math.round(a * 10) / 10;
+    open = Math.round((a + b) * 10) / 10;
+    gripFit = true;
+  }
+  return { mapping: { sign, offset_deg: offset, gripper_closed: closed, gripper_open: open }, resid, gripFit };
 }

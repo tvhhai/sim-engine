@@ -243,10 +243,88 @@ def real_seed_plan(store, source, index, speed):
             "start": pts[0], "joints": joints, "have_limits": bool(limits)}
 
 
+STEPS_MAX = 2000
+
+
+def ee_heights(lab, steps):
+    """Độ cao đầu kẹp (ee_site) so với mặt bàn, mm, cho từng bước: để đo bằng thước trên tay thật và đối chiếu với sim."""
+    with lab.lock:
+        m = lab.m
+        d = mujoco.MjData(m)
+        d.qpos[:] = lab.d.qpos
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_top")
+        table_z = float(lab.d.geom_xpos[gid][2] + m.geom_size[gid][2]) if gid >= 0 else 0.0
+        out = []
+        for st in steps:
+            d.qpos[lab.qadr] = [math.radians(a) for a in st["sim_deg"]]
+            d.qpos[lab.fl] = st["sim_grip_rad"]
+            mujoco.mj_kinematics(m, d)
+            out.append(round((float(d.site_xpos[lab.site][2]) - table_z) * 1000, 1))
+    return out
+
+
+def seed_steps(store, source, index, lab=None):
+    """GET /studio/real/seed-steps: từng bước của ván (góc sim, độ mở kẹp sim, và giá trị tay thật tương ứng) để duyệt và đối chiếu."""
+    payload = store.payload(source)
+    episode = store.episode(source, payload, index)
+    frames = episode.get("frames") or []
+    if not frames:
+        raise ValueError("Ván này không có khung hình")
+    step_dt = float((payload.get("scene") or {}).get("step_dt") or 1 / 30)
+    stride = max(1, math.ceil(len(frames) / STEPS_MAX))
+    steps = []
+    for i in range(0, len(frames), stride):
+        f = frames[i]
+        real = real_units.sim_to_real([math.radians(a) for a in f["jq"]], f["fo"])
+        steps.append({"i": i, "t": round(i * step_dt, 3), "sim_deg": [round(float(a), 2) for a in f["jq"]],
+                      "sim_grip_rad": round(float(f["fo"]), 4), "real": {k: round(float(v), 2) for k, v in real.items()}})
+    if lab is not None:
+        for st, h in zip(steps, ee_heights(lab, steps)):
+            st["ee_h_mm"] = h
+    return {"seed": episode.get("seed"), "name": episode.get("name"), "frames": len(frames), "stride": stride,
+            "step_dt": step_dt, "steps": steps, "mapping": real_units.get_mapping(),
+            "grip_rad": [config.GRIPPER_CLOSED_RAD, config.GRIPPER_OPEN_RAD]}
+
+
+REST_TOL_DEG = 12.0   # sai lệch tối đa mỗi khớp tay (độ) để coi là "đang ở tư thế nghỉ" khi tắt lực
+
+
+def rest_pose():
+    """Tư thế nghỉ của Lab đổi sang đơn vị tay thật."""
+    return real_units.sim_to_real(config.HOME_QPOS_RAD[:5], config.GRIPPER_REST_RAD)
+
+
+def safe_off_check(state):
+    """Tắt lực chỉ an toàn khi tay đang ở tư thế nghỉ (Lab) hoặc tư thế lúc kết nối (Home): tắt lực ở nơi khác tay sẽ rơi.
+    Trả {ok, reason}. Dừng khẩn (Esc) vẫn luôn bấm được, không qua kiểm tra này."""
+    joints = state.get("joints")
+    if not state.get("connected") or not joints:
+        return {"ok": False, "reason": "Chưa kết nối tay"}
+    worst = {}
+    for label, ref in (("tư thế nghỉ (Lab)", rest_pose()), ("Home (tư thế lúc kết nối)", state.get("home"))):
+        if not ref:
+            continue
+        err = max(abs(joints[n] - ref[n]) for n in real_units.ARM_JOINTS)
+        worst[label] = err
+        if err <= REST_TOL_DEG:
+            return {"ok": True, "reason": f"Đang gần {label} (lệch {err:.0f}°)"}
+    near = min(worst.items(), key=lambda kv: kv[1]) if worst else None
+    return {"ok": False, "reason": "Đưa tay về vị trí nghỉ trước" + (f" (gần nhất: {near[0]}, lệch {near[1]:.0f}° > {REST_TOL_DEG:.0f}°)" if near else "")}
+
+
+def real_torque_off():
+    """POST /studio/real/torque-off: tắt lực khi tay đã ở tư thế nghỉ; nếu không thì từ chối."""
+    state = bridge_call("/state", timeout=1.0)
+    check = safe_off_check(state)
+    if not check["ok"]:
+        raise ValueError(check["reason"] + ". Khẩn cấp thì dùng Dừng khẩn (Esc).")
+    return bridge_call("/estop", {}, timeout=2.0)
+
+
 def real_rest():
     """POST /studio/real/rest: đích = tư thế nghỉ của Lab (config.HOME_QPOS_RAD, kẹp khép) đổi sang đơn vị tay thật.
     Khác "Về Home" (tư thế lúc kết nối). Cầu nối vẫn kẹp giới hạn hiệu chuẩn và max_step; chiều / độ lệch sim→thật chưa đo."""
-    pose = real_units.sim_to_real(config.HOME_QPOS_RAD[:5], config.GRIPPER_REST_RAD)
+    pose = rest_pose()
     return bridge_call("/target", {"joints": {k: round(float(v), 2) for k, v in pose.items()}}, timeout=2.0)
 
 
@@ -259,7 +337,24 @@ def play_seed(store, body):
         raise ValueError(f"Tốc độ phát phải trong {PLAY_SPEED_RANGE[0]:g}-{PLAY_SPEED_RANGE[1]:g}")
     traj = seed_trajectory(store, source, index)
     label = f"seed {traj['seed']}" if traj["seed"] is not None else traj["name"]
-    return bridge_call("/play", {"points": traj["points"], "dt": traj["dt"], "speed": speed, "label": label}, timeout=10.0)
+    meta = {"source": source, "episode": index, "seed": traj["seed"], "mapping": real_units.get_mapping(),
+            "note": str(body.get("note", ""))[:300], "stride_dt": traj["dt"]}
+    return bridge_call("/play", {"points": traj["points"], "dt": traj["dt"], "speed": speed, "label": label, "meta": meta}, timeout=10.0)
+
+
+def measurements(limit=30):
+    """GET /studio/real/measurements: các lần đo gần nhất (mới trước), từ real_measure.jsonl do cầu nối ghi."""
+    path = paths.STUDIO_DATA / "real_measure.jsonl"
+    rows = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines()[-limit:]:
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return {"measurements": rows[::-1]}
 
 
 def real_fk(lab, joints):
@@ -284,6 +379,8 @@ def handle_real_state(lab):
         state["sim"] = real_fk(lab, state["joints"])
     state["managed"] = bridge_managed()                       # cầu nối do Studio mở (Studio tắt được)
     state["can_start"] = Path(config.REAL_BRIDGE_PYTHON).is_file()   # có Python LeRobot để bật cầu nối
+    if state.get("connected"):
+        state["safe_off"] = safe_off_check(state)                    # tắt lực an toàn chỉ khi tay ở tư thế nghỉ
     return state
 
 
@@ -309,6 +406,12 @@ def handle_get(handler, lab, path, query):
             result = store.catalog()
         elif path == "/studio/runs":
             result = {"runs": store.list_runs()}
+        elif path == "/studio/real/seed-steps":
+            result = seed_steps(store, source, int(query.get("episode", "0")), lab)
+        elif path == "/studio/real/measurements":
+            result = measurements()
+        elif path == "/studio/real/mapping":
+            result = real_units.get_mapping()
         elif path == "/studio/real/seed-plan":
             result = real_seed_plan(store, source, int(query.get("episode", "0")), float(query.get("speed", "0.25")))
         elif path == "/studio/case":
@@ -361,6 +464,12 @@ def handle_post(handler, lab):
                 raise ValueError("Nội dung phải là object")
             # connect có thể chậm (mở cổng, ghi hiệu chuẩn); lệnh khác phải nhanh
             result = bridge_call("/" + parts[3], body, timeout=15.0 if parts[3] == "connect" else 2.0)
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "mapping":
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            result = real_units.set_mapping(body)
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "torque-off":
+            result = real_torque_off()
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "rest":
             result = real_rest()
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "play-seed":

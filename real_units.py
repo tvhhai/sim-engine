@@ -5,9 +5,10 @@ Sim: 5 góc khớp tay (radian) + góc hàm kẹp (radian, GRIPPER_CLOSED_RAD ..
 Chiều / độ lệch từng khớp CHƯA ĐO trên tay thật (xem comment ở config.py).
 """
 
+import json
 import math
 
-from . import config
+from . import config, paths
 
 ARM_JOINTS = tuple(config.JOINT_NAMES[:5])   # shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll
 GRIPPER = config.JOINT_NAMES[5]
@@ -31,3 +32,50 @@ def sim_to_real(arm_rad, grip_rad: float) -> dict:
     frac = min(1.0, max(0.0, frac))
     out[GRIPPER] = config.REAL_GRIPPER_CLOSED + frac * (config.REAL_GRIPPER_OPEN - config.REAL_GRIPPER_CLOSED)
     return out
+
+
+# --- Bảng đối chiếu sim <-> thật do người dùng đo, lưu ở results/studio/real_map.json (ghi đè config.REAL_* khi Studio chạy) ---
+MAP_FILE = paths.STUDIO_DATA / "real_map.json"
+
+
+def get_mapping() -> dict:
+    return {"sign": list(config.REAL_JOINT_SIGN), "offset_deg": list(config.REAL_JOINT_OFFSET_DEG),
+            "gripper_closed": config.REAL_GRIPPER_CLOSED, "gripper_open": config.REAL_GRIPPER_OPEN}
+
+
+def set_mapping(body: dict, save: bool = True) -> dict:
+    """Đặt bảng đối chiếu (chỉ các khoá có trong body). Dấu chỉ nhận +1 / -1; độ lệch trong ±180°; kẹp trong -100..200."""
+    cur = get_mapping()
+    if "sign" in body:
+        sign = body["sign"]
+        if not (isinstance(sign, list) and len(sign) == 5 and all(v in (1, -1) for v in sign)):
+            raise ValueError("sign phải là 5 số +1 / -1")
+        cur["sign"] = [int(v) for v in sign]
+    if "offset_deg" in body:
+        off = body["offset_deg"]
+        if not (isinstance(off, list) and len(off) == 5 and all(isinstance(v, (int, float)) and abs(v) <= 180 for v in off)):
+            raise ValueError("offset_deg phải là 5 số trong ±180")
+        cur["offset_deg"] = [round(float(v), 2) for v in off]
+    for key in ("gripper_closed", "gripper_open"):
+        if key in body:
+            v = body[key]
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not -100 <= v <= 200:
+                raise ValueError(f"{key} phải là số trong -100..200")
+            cur[key] = round(float(v), 2)
+    if abs(cur["gripper_open"] - cur["gripper_closed"]) < 5:
+        raise ValueError("gripper_open và gripper_closed phải cách nhau ít nhất 5")
+    config.REAL_JOINT_SIGN = tuple(cur["sign"])
+    config.REAL_JOINT_OFFSET_DEG = tuple(cur["offset_deg"])
+    config.REAL_GRIPPER_CLOSED, config.REAL_GRIPPER_OPEN = cur["gripper_closed"], cur["gripper_open"]
+    if save:
+        MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        MAP_FILE.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+    return cur
+
+
+def load_mapping() -> None:
+    """Nạp bảng đã lưu (nếu có và hợp lệ) khi Studio khởi động."""
+    try:
+        set_mapping(json.loads(MAP_FILE.read_text(encoding="utf-8")), save=False)
+    except (OSError, ValueError, TypeError):
+        pass

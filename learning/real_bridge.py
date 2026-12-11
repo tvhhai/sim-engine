@@ -26,7 +26,9 @@ An toàn: chỉ nhận POST JSON, từ chối Origin lạ; đích bị kẹp tro
 bước mỗi nhịp bị giới hạn; mất kết nối thì báo lỗi, không đoán.
 """
 import argparse
+import csv
 import json
+import sys
 import math
 import re
 import threading
@@ -46,6 +48,7 @@ CONTROL_HZ = 30
 DEFAULT_MAX_STEP = 2.0   # độ (hoặc % kẹp) mỗi nhịp 30 Hz = 60 độ/giây: đủ chậm để kịp bấm dừng khẩn
 ALLOWED_ORIGINS = ("http://127.0.0.1", "http://localhost")
 MAX_STEP_RANGE = (0.2, 6.0)   # 6 - 180 độ/giây; trên 6 khó kịp bấm dừng khẩn
+LINK_LOST_TICKS = 90           # 90 nhịp lỗi liên tiếp (~3 giây) thì coi là mất liên lạc và tự ngắt
 TELEMETRY_EVERY = 15          # đọc tải / nhiệt / điện áp mỗi 15 nhịp (2 lần/giây) để không làm chậm vòng 30 Hz
 # Phát kịch bản (quỹ đạo từ mô phỏng): bộ phát chạy trong vòng 30 Hz, chỉ ĐẶT ĐÍCH; đích vẫn bị kẹp giới hạn khớp và đi qua max_step
 PLAY_MAX_POINTS = 4000        # số điểm tối đa của một kịch bản
@@ -61,11 +64,22 @@ TUNING_REGISTERS = {
     "D_Coefficient": (0, 254),     # giảm rung / vọt lố
     "Acceleration": (0, 254),      # gia tốc tối đa (đơn vị 100 bước/s²); 0 = không giới hạn
     "Max_Torque_Limit": (0, 1000), # mô-men tối đa, đơn vị 0,1 %
+    "Maximum_Acceleration": (0, 254),  # trần gia tốc của động cơ
+    "CW_Dead_Zone": (0, 32),       # vùng chết (bước 0,088°): đích sai nhỏ hơn thế thì động cơ không chỉnh; tăng để bớt rung quanh đích
+    "CCW_Dead_Zone": (0, 32),
+    "Protection_Current": (0, 511),    # ngưỡng dòng bảo vệ (đơn vị ~6,5 mA); LeRobot đặt 250 cho kẹp
+    "Overload_Torque": (0, 100),   # % mô-men giữ khi quá tải bảo vệ; LeRobot đặt 25 cho kẹp
+    "Return_Delay_Time": (0, 254), # độ trễ phản hồi (đơn vị 2 µs); 0 = trả lời ngay, đọc nhanh nhất
+    "Goal_Velocity": (0, 3000),    # trần tốc độ (bước/giây, 100 ~ 8,8 °/s); 0 = không giới hạn. LeRobot không đặt: máy có thể đang để 100
 }
 # Giá trị LeRobot 0.7.0 đặt khi kết nối (SOFollowerConfig: P 16, I 0, D 32; configure_motors: Acceleration 254;
 # so_follower.configure(): kẹp Max_Torque_Limit 500 để không cháy động cơ, khớp khác giữ 1000)
 LEROBOT_TUNING = {name: {"P_Coefficient": 16, "I_Coefficient": 0, "D_Coefficient": 32, "Acceleration": 254,
-                         "Max_Torque_Limit": 500 if name == "gripper" else 1000} for name in JOINTS}
+                         "Max_Torque_Limit": 500 if name == "gripper" else 1000,
+                         "Maximum_Acceleration": 254, "Goal_Velocity": 0} for name in JOINTS}   # Goal_Velocity 0: không phải mặc định LeRobot mà là giá trị nên dùng
+LEROBOT_TUNING["gripper"].update({"Protection_Current": 250, "Overload_Torque": 25})   # so_follower.configure(): chỉ kẹp. Khớp khác để mặc định nhà máy (chưa biết số, đọc từ tay)
+from .. import paths   # noqa: E402  (đặt cạnh hằng số dùng nó)
+MEASURE_DIR = paths.STUDIO_DATA   # nơi ghi số đo phát kịch bản: real_measure.jsonl + play_logs/*.csv
 TUNING_DIR = Path.home() / ".cache" / "sim_engine" / "real_tuning"
 # Chip USB-serial của bo điều khiển servo bus (Waveshare / Feetech dùng CH340 / CH343 của QinHeng; vài bo dùng CP210x, FTDI)
 USB_SERIAL_VIDS = {0x1A86: "QinHeng CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI"}
@@ -299,34 +313,76 @@ class Bridge:
         self.tuning = self.telemetry = None
         self.present = self.command = self.target = self.home = None
         self.error, self.estopped, self.hz = "", False, 0.0
+        self.notice, self.bad_ticks = "", 0           # notice: lý do vừa tự ngắt (USB đứt...); bad_ticks: số nhịp đọc lỗi liên tiếp
+        self._snapshot = {"connected": False}         # trạng thái gần nhất, trả khi vòng điều khiển đang giữ khoá lâu
+        self.play_report = None                       # thống kê lần phát vừa xong (xem _finish_report)
         self.play_job, self.play_last = None, ""     # kịch bản đang phát / lý do kết thúc lần phát trước ("done", "stopped", ...)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
     # --- lệnh ---
-    def connect(self, port: str, robot_id: str):
+    def connect(self, port: str, robot_id: str, reset: bool = False):
+        """reset=True: bỏ kết nối cũ (đứt giữa chừng, hub lỏng) rồi kết nối lại. Kết nối chỉ có hiệu lực khi đọc được hết dữ liệu ban đầu:
+        thất bại giữa chừng thì đóng cổng và để trạng thái 'chưa kết nối', không để lại nửa vời."""
         with self.lock:
             if self.arm is not None:
-                raise ValueError("Đã kết nối; ngắt trước")
+                if not reset:
+                    raise ValueError("Cầu nối còn giữ một kết nối cũ (có thể đã đứt). Bấm 'Đặt lại kết nối' rồi kết nối lại")
+                self._drop_locked("Đặt lại kết nối")
             saved = {} if self.fake else load_tuning(robot_id)     # cũng kiểm id hợp lệ trước khi mở cổng
             arm = (FakeArm if self.fake else LeRobotArm)(port, robot_id)
+            try:
+                if saved.get("max_step"):
+                    self.max_step = min(MAX_STEP_RANGE[1], max(MAX_STEP_RANGE[0], float(saved["max_step"])))
+                tuning, telemetry, present = arm.read_tuning(), arm.telemetry(), arm.read()
+            except Exception:
+                try:
+                    arm.close()
+                except Exception:
+                    pass
+                raise
             self.arm, self.robot_id = arm, robot_id
-            if saved.get("max_step"):
-                self.max_step = min(MAX_STEP_RANGE[1], max(MAX_STEP_RANGE[0], float(saved["max_step"])))
-            self.tuning = arm.read_tuning()
-            self.telemetry = arm.telemetry()
-            self.present = arm.read()
+            self.tuning, self.telemetry, self.present = tuning, telemetry, present
             self.command = dict(self.present)
             self.target = dict(self.present)
             self.home = dict(self.present)
-            self.error, self.estopped = "", False
+            self.error, self.estopped, self.notice, self.bad_ticks = "", False, "", 0
 
     def _cancel_play(self, reason: str):
         if self.play_job is not None:
+            job = self.play_job
             self.play_job, self.play_last = None, reason
+            self._finish_report(job, reason)
 
-    def play(self, points, dt, speed=0.25, label=""):
+    def _finish_report(self, job: dict, reason: str):
+        """Thống kê độ lệch tay thật so với quỹ đạo sim, ghi CSV + một dòng vào real_measure.jsonl (kèm thông số lúc đo)."""
+        from . import play_stats
+        log = job.get("log") or []
+        if len(log) < 10:
+            return
+        try:
+            stats = play_stats.play_report(log, JOINTS)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            report = {"id": stamp, "label": job["label"], "reason": reason, "speed": job["speed"], "clipped_points": job["clipped"],
+                      "mode": "fake" if self.fake else "real", "max_step": self.max_step, "robot_id": self.robot_id,
+                      "tuning": self.tuning, "meta": job.get("meta") or {}, **stats}
+            MEASURE_DIR.mkdir(parents=True, exist_ok=True)
+            (MEASURE_DIR / "play_logs").mkdir(exist_ok=True)
+            path = MEASURE_DIR / "play_logs" / f"{stamp}.csv"
+            with path.open("w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["t"] + [f"{k}_{j}" for j in JOINTS for k in ("target", "present")])
+                for t, tgt, pres in log:
+                    w.writerow([round(t, 3)] + [round(v, 3) for j in JOINTS for v in (tgt[j], pres[j])])
+            report["csv"] = path.name
+            with (MEASURE_DIR / "real_measure.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps(report, ensure_ascii=False) + "\n")
+            self.play_report = report
+        except Exception as exc:   # ghi số đo hỏng không được làm hỏng vòng điều khiển
+            self.play_report = {"error": f"{type(exc).__name__}: {exc}"}
+
+    def play(self, points, dt, speed=0.25, label="", meta=None):
         """Phát một quỹ đạo (danh sách điểm 6 khớp, cách nhau dt giây gốc) với tốc độ `speed` x. Tay đi tới điểm đầu trước (qua max_step),
         tới sát rồi mới phát. Đích luôn bị kẹp giới hạn khớp của tay. Dừng khẩn / giữ nguyên / ngắt / kéo thanh trượt đều huỷ lần phát."""
         if not isinstance(points, list) or not 2 <= len(points) <= PLAY_MAX_POINTS:
@@ -349,7 +405,8 @@ class Bridge:
                 clipped += any(abs(safe[n] - raw[n]) > 1e-6 for n in JOINTS)
                 clean.append(safe)
             self.play_job = {"points": clean, "dt": dt, "speed": speed, "label": str(label)[:80], "phase": "approach",
-                             "index": 0.0, "started": time.monotonic(), "clipped": clipped}
+                             "index": 0.0, "started": time.monotonic(), "clipped": clipped, "log": [],
+                             "meta": meta if isinstance(meta, dict) and len(json.dumps(meta)) < 4000 else {}}
             self.play_last = ""
             self.target = dict(clean[0])
 
@@ -374,16 +431,24 @@ class Bridge:
         else:
             self.target = interpolate(pts, job["index"])
 
+    def _drop_locked(self, reason: str):
+        """Bỏ kết nối (đang giữ self.lock). Luôn đưa về trạng thái 'chưa kết nối', kể cả khi đóng cổng báo lỗi (USB đã rút)."""
+        self._cancel_play("disconnected")
+        arm, self.arm = self.arm, None
+        # xoá cả góc / Home: để lại thì giao diện hiện số cũ như thể tay vẫn nối
+        self.present = self.home = self.target = self.command = self.tuning = self.telemetry = None
+        self.error, self.bad_ticks = "", 0
+        if arm is not None:
+            try:
+                arm.close()
+            except Exception:
+                pass          # cổng đã mất: không còn gì để đóng
+        self.notice = reason
+
     def disconnect(self):
+        """Ngắt và dọn sạch. Gọi được cả khi chưa / không còn kết nối (dùng làm 'Đặt lại kết nối')."""
         with self.lock:
-            self._cancel_play("disconnected")
-            if self.arm is not None:
-                try:
-                    self.arm.close()
-                finally:
-                    self.arm = None
-                    # xoá cả góc / Home: để lại thì giao diện hiện số cũ như thể tay vẫn nối
-                    self.present = self.home = self.target = self.command = self.tuning = self.telemetry = None
+            self._drop_locked("")
 
     def set_target(self, joints: dict):
         with self.lock:
@@ -431,7 +496,7 @@ class Bridge:
                 if self.arm is None:
                     raise ValueError("Chưa kết nối tay")
                 if self.arm.torque:
-                    raise ValueError("Ghi PID / gia tốc / giới hạn mô-men cần TẮT LỰC trước (bấm Dừng khẩn khi tay ở tư thế thấp), "
+                    raise ValueError("Ghi PID / gia tốc / giới hạn mô-men cần TẮT LỰC trước (bấm Tắt lực khi tay ở tư thế nghỉ), "
                                      "vì đây là thanh ghi EEPROM, động cơ chỉ mở khoá khi tắt lực")
             if body.get("max_step") is not None:
                 v = float(body["max_step"])
@@ -453,21 +518,33 @@ class Bridge:
                                                 "motors": {n: r for n, r in changed.items() if r}}, indent=1), encoding="utf-8")
 
     def state(self) -> dict:
-        with self.lock:
-            play = None
-            if self.play_job:
-                job, n = self.play_job, len(self.play_job["points"])
-                play = {"active": True, "phase": job["phase"], "label": job["label"], "speed": job["speed"], "total": n,
-                        "clipped": job["clipped"], "progress": round(min(1.0, job["index"] / (n - 1)), 4),
-                        "duration_s": round((n - 1) * job["dt"] / job["speed"], 1)}
-            return {"play": play, "play_last": self.play_last,
-                    "mode": "fake" if self.fake else "real", "connected": self.arm is not None,
-                    "port": self.arm.port if self.arm else None,
-                    "torque": bool(self.arm and self.arm.torque), "estopped": self.estopped, "joints": self.present,
-                    "target": self.target, "home": self.home, "error": self.error, "hz": round(self.hz, 1),
-                    "max_step": self.max_step, "limits": self.arm.limits if self.arm else None, "id": self.robot_id,
-                    "tuning": self.tuning, "telemetry": self.telemetry, "tuning_defaults": LEROBOT_TUNING,
-                    "tuning_ranges": TUNING_REGISTERS, "max_step_range": MAX_STEP_RANGE}
+        # Vòng điều khiển có thể giữ khoá lâu khi đọc động cơ bị treo (hub lỏng): trả trạng thái gần nhất thay vì chờ, để giao diện không tưởng là cầu nối chết
+        if not self.lock.acquire(timeout=0.4):
+            return {**self._snapshot, "busy": True,
+                    "error": "Cầu nối đang chờ động cơ trả lời (USB / hub có thể đang lỏng). Nếu kéo dài, bấm Đặt lại kết nối"}
+        try:
+            snap = self._state_locked()
+            self._snapshot = snap
+            return snap
+        finally:
+            self.lock.release()
+
+    def _state_locked(self) -> dict:
+        play = None
+        if self.play_job:
+            job, n = self.play_job, len(self.play_job["points"])
+            play = {"active": True, "phase": job["phase"], "label": job["label"], "speed": job["speed"], "total": n,
+                    "clipped": job["clipped"], "progress": round(min(1.0, job["index"] / (n - 1)), 4),
+                    "duration_s": round((n - 1) * job["dt"] / job["speed"], 1)}
+        return {"play": play, "play_last": self.play_last,
+                "mode": "fake" if self.fake else "real", "connected": self.arm is not None,
+                "port": self.arm.port if self.arm else None,
+                "torque": bool(self.arm and self.arm.torque), "estopped": self.estopped, "joints": self.present,
+                "target": self.target, "home": self.home, "error": self.error, "hz": round(self.hz, 1),
+                "max_step": self.max_step, "limits": self.arm.limits if self.arm else None, "id": self.robot_id,
+                "tuning": self.tuning, "telemetry": self.telemetry, "tuning_defaults": LEROBOT_TUNING,
+                "tuning_ranges": TUNING_REGISTERS, "max_step_range": MAX_STEP_RANGE,
+                "play_report": self.play_report, "notice": self.notice, "busy": False}
 
     def close(self):
         self._stop.set()
@@ -491,14 +568,20 @@ class Bridge:
                         self.present = self.arm.read()
                         if self.arm.torque and not self.estopped and self.target:
                             if self.play_job:
+                                job = self.play_job
                                 self._advance_play(period)
+                                if job["phase"] == "run":      # ghi đích và góc đo được mỗi nhịp để đo độ lệch sim <-> thật
+                                    job["log"].append((time.monotonic() - job["started"], dict(self.target), dict(self.present)))
                             self.command = step_toward(self.command, self.target, self.max_step)
                             self.arm.write(self.command)
                         if count % TELEMETRY_EVERY == 0:
                             self.telemetry = self.arm.telemetry()
-                        self.error = ""
+                        self.error, self.bad_ticks = "", 0
                     except Exception as exc:   # mất kết nối / lỗi động cơ: báo lên giao diện, giữ nguyên đích
                         self.error = f"{type(exc).__name__}: {exc}"
+                        self.bad_ticks += 1
+                        if self.bad_ticks >= LINK_LOST_TICKS:      # đọc lỗi liên tục vài giây: USB / hub đứt. Nhả cổng để kết nối lại được
+                            self._drop_locked(f"Mất liên lạc với tay (USB / hub lỏng hoặc mất nguồn): {self.error}. Đã tự ngắt, cắm lại rồi kết nối")
             count += 1
             if (now := time.perf_counter()) - t0 >= 1.0:
                 self.hz, count, t0 = count / (now - t0), 0, now
@@ -545,11 +628,11 @@ def make_handler(bridge: Bridge):
                 if not isinstance(body, dict):
                     raise ValueError("Nội dung phải là object")
                 if path == "/play":
-                    bridge.play(body.get("points"), body.get("dt", 1 / 30), body.get("speed", 0.25), body.get("label", ""))
+                    bridge.play(body.get("points"), body.get("dt", 1 / 30), body.get("speed", 0.25), body.get("label", ""), body.get("meta"))
                 elif path == "/play_stop":
                     bridge.hold()
                 elif path == "/connect":
-                    bridge.connect(str(body.get("port", "FAKE")), str(body.get("id", "my_follower")))
+                    bridge.connect(str(body.get("port", "FAKE")), str(body.get("id", "my_follower")), bool(body.get("reset")))
                 elif path == "/disconnect":
                     bridge.disconnect()
                 elif path == "/target":
@@ -579,7 +662,14 @@ def make_handler(bridge: Bridge):
 def serve(port: int, fake: bool, max_step: float = DEFAULT_MAX_STEP):
     """Tạo server (port 0 = cổng ngẫu nhiên, dùng cho test). Trả về (server, bridge); gọi server.serve_forever()."""
     bridge = Bridge(fake, max_step)
-    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(bridge)), bridge
+    class Server(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            # Trình duyệt / Studio đóng kết nối trước khi cầu nối trả lời xong (hỏi trạng thái hết hạn, tải lại trang): bình thường, bỏ qua
+            if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+                return
+            super().handle_error(request, client_address)
+
+    return Server(("127.0.0.1", port), make_handler(bridge)), bridge
 
 
 def main():

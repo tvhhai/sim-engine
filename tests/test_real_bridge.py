@@ -16,7 +16,8 @@ from sim_engine.studio import api
 
 
 @pytest.fixture
-def bridge_url(monkeypatch):
+def bridge_url(monkeypatch, tmp_path):
+    monkeypatch.setattr(real_bridge, "MEASURE_DIR", tmp_path)      # số đo phát kịch bản ghi vào thư mục tạm, không vào results/
     server, bridge = real_bridge.serve(0, fake=True, max_step=5.0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -328,3 +329,110 @@ def test_play_accepts_long_trajectory_over_old_1mb_limit_and_rest_pose(bridge_ur
     expected = api.real_units.sim_to_real(api.config.HOME_QPOS_RAD[:5], api.config.GRIPPER_REST_RAD)
     assert rest["target"]["shoulder_lift"] == pytest.approx(expected["shoulder_lift"], abs=3.5)   # có thể bị kẹp giới hạn
     post(bridge_url, "/estop")
+
+
+def test_seed_steps_and_mapping_roundtrip(tmp_path, monkeypatch):
+    from sim_engine import real_units
+
+    monkeypatch.setattr(real_units, "MAP_FILE", tmp_path / "real_map.json")
+    saved = real_units.get_mapping()
+    try:
+        steps = api.seed_steps(_FakeStore(), "lab", 0)
+        assert len(steps["steps"]) == 5 and steps["steps"][2]["sim_deg"][0] == pytest.approx(20.0)
+        assert steps["steps"][2]["real"]["shoulder_pan"] == pytest.approx(20.0)
+        real_units.set_mapping({"sign": [-1, 1, 1, 1, 1], "offset_deg": [10, 0, 0, 0, 0], "gripper_open": 80})
+        again = api.seed_steps(_FakeStore(), "lab", 0)
+        assert again["steps"][2]["real"]["shoulder_pan"] == pytest.approx(-(20.0 - 10.0))   # (sim - offset) / sign
+        assert (tmp_path / "real_map.json").is_file()
+        for bad in ({"sign": [2, 1, 1, 1, 1]}, {"offset_deg": [999, 0, 0, 0, 0]}, {"gripper_open": 1, "gripper_closed": 0}):
+            with pytest.raises(ValueError):
+                real_units.set_mapping(bad)
+    finally:
+        real_units.set_mapping(saved, save=False)
+
+
+def test_torque_off_only_near_rest_pose(bridge_url, monkeypatch):
+    monkeypatch.setattr(api.config, "REAL_BRIDGE_URL", bridge_url)
+    _connect(bridge_url)
+    state = api.bridge_call("/state")
+    assert api.safe_off_check(state)["ok"]                                  # vừa kết nối: đang ở Home
+    far = dict(state["joints"], shoulder_lift=state["joints"]["shoulder_lift"] + 40)
+    assert not api.safe_off_check({**state, "joints": far, "home": state["home"]})["ok"]
+    assert api.real_torque_off()["torque"] is False
+    monkeypatch.setattr(api, "bridge_call", lambda path, body=None, timeout=2.0: {**state, "joints": far})   # tay đang ở xa tư thế nghỉ
+    with pytest.raises(ValueError, match="vị trí nghỉ"):
+        api.real_torque_off()
+
+
+def test_play_stats_measure_lag_offset_and_jitter():
+    from sim_engine.learning import play_stats
+
+    n, dt = 120, 1 / 30
+    target = [20.0 * math.sin(2 * math.pi * k / 60) for k in range(n)]
+    present = [target[max(0, k - 3)] + 2.0 for k in range(n)]               # trễ 3 nhịp + lệch hệ thống +2°
+    st = play_stats.joint_stats(target, present, dt)
+    assert st["lag_s"] == pytest.approx(3 * dt, abs=1e-6) and st["rms_lag"] == pytest.approx(2.0, abs=0.35)
+    assert st["mean"] == pytest.approx(2.0, abs=1.5) and st["rms"] > st["rms_lag"]
+    rough = [v + (1.5 if k % 2 else -1.5) for k, v in enumerate(target)]    # rung xen kẽ
+    assert play_stats.joint_stats(target, rough, dt)["jitter"] > 5 * st["jitter"]
+    with pytest.raises(ValueError):
+        play_stats.play_report([(0, {}, {})] * 3, ["a"])
+
+
+def test_finished_play_writes_report_csv_and_jsonl(bridge_url, tmp_path):
+    _connect(bridge_url)
+    start = get_state(bridge_url)["joints"]
+    pts = [dict(start), dict(start, elbow_flex=start["elbow_flex"] - 12), dict(start)]
+    post(bridge_url, "/play", {"points": pts, "dt": 0.5, "speed": 1.0, "label": "do thu", "meta": {"note": "ghi chu"}})
+    deadline = time.time() + 8
+    while time.time() < deadline and not get_state(bridge_url).get("play_report"):
+        time.sleep(0.1)
+    report = get_state(bridge_url)["play_report"]
+    assert report and report["label"] == "do thu" and report["reason"] == "done" and report["meta"] == {"note": "ghi chu"}
+    assert set(report["joints"]) == set(real_bridge.JOINTS) and "tuning" in report and report["max_step"] == 5.0
+    assert (tmp_path / "play_logs" / report["csv"]).is_file()
+    rows = [json.loads(line) for line in (tmp_path / "real_measure.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert rows[-1]["id"] == report["id"]
+
+
+def test_connect_reset_and_half_open_cleanup(bridge_url, monkeypatch):
+    _connect(bridge_url)
+    code, body = post(bridge_url, "/connect", {"port": "FAKE", "id": "x"})
+    assert code == 400 and "Đặt lại kết nối" in body["error"]                 # đã giữ kết nối: chỉ dẫn rõ
+    code, body = post(bridge_url, "/connect", {"port": "FAKE", "id": "x", "reset": True})
+    assert code == 200 and body["connected"] is True
+    post(bridge_url, "/disconnect")
+    monkeypatch.setattr(real_bridge.FakeArm, "read_tuning", lambda self: (_ for _ in ()).throw(RuntimeError("hub lỏng")))
+    code, _ = post(bridge_url, "/connect", {"port": "FAKE", "id": "x"})
+    assert code == 400 and get_state(bridge_url)["connected"] is False       # thất bại giữa chừng: không để kết nối nửa vời
+
+
+def test_link_loss_drops_connection_and_state_never_blocks(bridge_url, monkeypatch):
+    monkeypatch.setattr(real_bridge, "LINK_LOST_TICKS", 3)
+    _connect(bridge_url)
+    arm_cls = real_bridge.FakeArm
+    monkeypatch.setattr(arm_cls, "read", lambda self: (_ for _ in ()).throw(OSError("USB rút")))
+    deadline = time.time() + 5
+    while time.time() < deadline and get_state(bridge_url)["connected"]:
+        time.sleep(0.1)
+    st = get_state(bridge_url)
+    assert st["connected"] is False and "Mất liên lạc" in st["notice"]
+    assert post(bridge_url, "/connect", {"port": "FAKE", "id": "x", "reset": True})[0] in (200, 400)   # không kẹt "đã kết nối"
+
+
+def test_state_does_not_wait_for_a_busy_control_loop():
+    server, bridge = real_bridge.serve(0, fake=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        bridge.lock.acquire()                      # như vòng điều khiển đang kẹt đọc động cơ
+        try:
+            t0 = time.time()
+            st = get_state(url)
+            assert time.time() - t0 < 2 and st["busy"] is True and "Đặt lại kết nối" in st["error"]
+        finally:
+            bridge.lock.release()
+    finally:
+        server.shutdown()
+        bridge.close()
+        server.server_close()

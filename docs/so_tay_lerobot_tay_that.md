@@ -412,6 +412,30 @@ cầu nối còn kẹp giới hạn và `max_step`. API: `GET /studio/real/seed-
 > Nút **Vị trí nghỉ (Lab)** đưa tay về tư thế nghỉ của Lab (`config.HOME_QPOS_RAD`, kẹp khép); khác **Về Home** (tư thế lúc kết nối).
 > Báo "Yêu cầu quá lớn" khi chạy kịch bản = cầu nối đang chạy là bản cũ (chưa có `/play`): Ngắt, tắt cầu nối rồi bật lại.
 
+**Thẻ Đối chiếu (khớp sim với tay thật).** Chọn seed, kéo thanh trượt qua từng bước: bảng hiện góc sim, giá trị quy đổi gửi cho tay, góc đo được và độ lệch
+(đỏ khi lệch quá 3° / 5 đơn vị kẹp). **Đưa tay tới bước này** đặt đích bằng giá trị quy đổi. Bảng đối chiếu `góc sim = dấu x góc thật + độ lệch` (và hai đầu kẹp 0-100)
+sửa được ngay trong thẻ, lưu ở `results/studio/real_map.json`, nạp lại mỗi lần mở Studio và áp cho cả thẻ Kịch bản. Cách khớp: chọn bước dễ nhận (kẹp chạm bàn), đưa tay tới,
+kéo thanh trượt từng khớp cho tay giống cảnh sim, bấm **Lấy độ lệch** ở khớp đó, rồi **Lưu bảng**. Kẹp: đặt kẹp thật bằng độ mở trong sim rồi **Lấy giá trị đo** cho đầu khép / mở.
+Thẻ Tinh chỉnh có biểu tượng (i) giải thích từng thông số, phạm vi và mặc định. `Goal_Velocity` không nằm trong thẻ này (xem `check_real_arms speed`).
+
+**Đo độ lệch sim ↔ thật (thẻ Kịch bản).** Mỗi lần phát, cầu nối ghi đích (quỹ đạo sim) và góc đo được mỗi nhịp 30 Hz, rồi thống kê từng khớp:
+`Lệch RMS`, `Lệch lớn nhất`, `Lệch hệ thống` (trung bình có dấu: khác 0 nhiều = sai độ lệch / dấu, hoặc võng do trọng lực), `Trễ` (bù trễ nào khớp đích nhất),
+`RMS sau bù trễ` (phần lệch không do trễ: biên độ, hình học) và `Rung` (độ lệch chuẩn đạo hàm bậc hai, so với đích). Mỗi lần đo lưu một dòng ở
+`results/studio/real_measure.jsonl` kèm thông số lúc đó (tốc độ phát, max_step, toàn bộ PID / gia tốc / Goal_Velocity..., bảng đối chiếu, ghi chú bạn gõ) và CSV
+thô ở `results/studio/play_logs/`. Mục "Nhật ký đo" trong thẻ xếp các lần gần nhất để so trước / sau khi đổi thông số.
+
+**Đồng bộ nhiều điểm (thẻ Đối chiếu).** Mục tiêu là sai số thấp nhất, không cần tuyệt đối: ghi 4-6 điểm rải rộng (nút "Bước gợi ý" chọn các bước khác nhau nhất),
+mỗi điểm đặt tay thật giống tư thế sim (thước đo độ cao đầu kẹp so với số mm hiện trên thẻ, hàm mở đúng độ), bấm **Ghi điểm này**; rồi **Tính bảng**: tìm dấu và độ lệch từng
+khớp (bình phương tối thiểu) và hai đầu kẹp. **Sai số dư** từng khớp là sai số thấp nhất đạt được; trên 3° nghĩa là các điểm mâu thuẫn. Cuối cùng **Lưu bảng**, kiểm chéo
+bằng một bước chưa ghi (cột Lệch), rồi phát kịch bản chậm và xem số đo.
+
+**Thông số trong thẻ Tinh chỉnh** (đều đọc từ tay khi kết nối): P, I, D, Gia tốc, Mô-men tối đa, Gia tốc tối đa, Trần tốc độ (`Goal_Velocity`), Vùng chết (+/−), Dòng bảo vệ,
+Mô-men khi quá tải, Trễ phản hồi. Chỗ chưa biết số mặc định của LeRobot thì ghi "không đặt". **Tắt lực** chỉ bấm được khi tay ở tư thế nghỉ hoặc Home.
+
+**Hub / USB lỏng, báo "đã kết nối" mà giao diện vẫn hiện nút Kết nối.** Cầu nối tự ngắt sau khoảng 3 giây đọc lỗi liên tục (hiện khung "Đã ngắt kết nối" kèm lý do) để nhả cổng COM;
+`/state` không còn chờ khoá của vòng điều khiển nên giao diện không tưởng cầu nối chết; kết nối thất bại giữa chừng không để lại trạng thái nửa vời. Nếu vẫn kẹt, dùng
+**Đặt lại và kết nối lại** (ngắt kết nối cũ rồi nối lại) hoặc **Dọn kết nối cũ**.
+
 > **Chưa kiểm chứng trên tay thật.** Chiều và độ lệch sim → thật (`config.REAL_JOINT_SIGN`, `REAL_JOINT_OFFSET_DEG`) đang là mặc định, chưa đo.
 > Đã thử bằng tay giả (`--fake`) và test tự động; lần đầu trên tay thật: tốc độ 10-25%, vùng làm việc trống. Nếu bảng kế hoạch báo bị kẹp
 > nhiều thì gần như chắc chắn chiều / độ lệch sai: đo lại trước khi chạy.

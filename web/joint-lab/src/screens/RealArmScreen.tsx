@@ -16,16 +16,17 @@ import {
   Stack,
   Table,
   Tabs,
+  Tooltip,
   Text,
   TextInput,
 } from "@mantine/core";
-import { Hand, Home, Plug, PlugZap, Power, RotateCcw, Save, ShieldAlert, Usb } from "lucide-react";
+import { Hand, Home, Info, Plug, PlugZap, Power, RotateCcw, Save, ShieldAlert, Usb } from "lucide-react";
 import { api } from "../api";
 import { Panel } from "../components/Panel";
 import { SceneView } from "../components/LazySceneView";
 import { useStudio } from "../studio/StudioContext";
-import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, statusOf, statusText, telemetryLevel, throttle } from "../studio/realArm";
-import type { RealJoints, RealState, SeedPlan, SerialPort } from "../studio/realArm";
+import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, fitMapping, statusOf, suggestSteps, statusText, telemetryLevel, throttle } from "../studio/realArm";
+import type { Anchor, Mapping, Measurement, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort } from "../studio/realArm";
 
 const POLL_MS = 100; // hỏi trạng thái 10 lần/giây
 const SEND_MS = 100; // gửi đích tối đa 10 lần/giây khi kéo thanh trượt
@@ -272,6 +273,11 @@ export default function RealArmScreen() {
                   {message}
                 </Alert>
               )}
+              {state?.notice && !state.connected && (
+                <Alert color="orange" p="xs" title="Đã ngắt kết nối">
+                  {state.notice}
+                </Alert>
+              )}
               {state?.connected && state.error && (
                 <Alert color="orange" p="xs" title="Lỗi đọc / ghi động cơ">
                   {state.error}
@@ -314,6 +320,24 @@ export default function RealArmScreen() {
                     Ngắt
                   </Button>
                 )}
+              {state?.bridge !== false && (state?.busy || (state?.connected && !!state.error) || /còn giữ|kết nối cũ/.test(message)) && (
+                <Button
+                  fullWidth
+                  size="xs"
+                  color="orange"
+                  variant="light"
+                  leftSection={<RotateCcw size={14} />}
+                  loading={busy === "connect"}
+                  onClick={() => command("connect", { port: fake ? "FAKE" : conn.port, id: conn.id, reset: true })}
+                >
+                  Đặt lại và kết nối lại
+                </Button>
+              )}
+              {state?.bridge !== false && !state?.connected && (
+                <Button size="compact-xs" variant="subtle" color="gray" loading={busy === "disconnect"} onClick={() => command("disconnect")}>
+                  Dọn kết nối cũ (nếu cầu nối còn giữ cổng)
+                </Button>
+              )}
               <Text size="xs" c="dimmed">
                 {state?.connected
                   ? `${state.port} · ${state.hz ?? 0} Hz · tối đa ${state.max_step}°/nhịp. Dừng khẩn và Ngắt đều tắt lực: tay sẽ rơi.`
@@ -346,6 +370,21 @@ export default function RealArmScreen() {
                 >
                   Bật lực
                 </Button>
+                <Tooltip label={state?.safe_off?.reason ?? "Cần kết nối tay"} multiline w={260} withArrow>
+                  <span>
+                    <Button
+                      size="xs"
+                      leftSection={<Power size={14} />}
+                      color="gray"
+                      variant="light"
+                      disabled={!status.canMove || !state?.safe_off?.ok}
+                      loading={busy === "torque-off"}
+                      onClick={() => command("torque-off")}
+                    >
+                      Tắt lực
+                    </Button>
+                  </span>
+                </Tooltip>
               </Group>
               {REAL_JOINTS.map((j) => {
                 // Giới hạn do bridge gửi (file hiệu chuẩn của tay thật, chế độ giả lấy từ MJCF). Chưa có thì khoá thanh,
@@ -411,6 +450,7 @@ export default function RealArmScreen() {
               <Tabs.Tab value="motors">Động cơ</Tabs.Tab>
               <Tabs.Tab value="tuning">Tinh chỉnh</Tabs.Tab>
               <Tabs.Tab value="play">Kịch bản</Tabs.Tab>
+              <Tabs.Tab value="steps">Đối chiếu</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="angles">
           <Table striped fz="sm" className="real-joint-table">
@@ -456,6 +496,9 @@ export default function RealArmScreen() {
             </Tabs.Panel>
             <Tabs.Panel value="play">
               <PlayPanel state={state} busy={busy} command={command} />
+            </Tabs.Panel>
+            <Tabs.Panel value="steps">
+              <StepPanel state={state} busy={busy} command={command} />
             </Tabs.Panel>
           </Tabs>
         </Panel>
@@ -509,6 +552,71 @@ function MotorTable({ state }: { state: RealState | null }) {
   );
 }
 
+// Biểu tượng (i): rê chuột / bấm để đọc giải thích
+function InfoTip({ text }: { text: string }) {
+  return (
+    <Tooltip label={text} multiline w={260} withArrow events={{ hover: true, focus: true, touch: true }}>
+      <span tabIndex={0} aria-label="Giải thích" style={{ display: "inline-flex", verticalAlign: "middle", marginLeft: 4, cursor: "help" }}>
+        <Info size={13} />
+      </span>
+    </Tooltip>
+  );
+}
+
+// Bảng số đo một lần phát: sai số tay thật so với quỹ đạo sim, kèm thông số lúc đo để so sánh các lần
+function MeasureTable({ m, title, compact }: { m: Measurement; title: string; compact?: boolean }) {
+  const t = m.tuning?.shoulder_pan;
+  const param = [
+    `tốc độ phát ${Math.round(m.speed * 100)}%`,
+    `max_step ${Math.round(m.max_step * CONTROL_HZ)}°/s`,
+    t ? `P${t.P_Coefficient} I${t.I_Coefficient} D${t.D_Coefficient} Acc${t.Acceleration} Vel${t.Goal_Velocity ?? "?"}` : null,
+    m.mode === "fake" ? "TAY GIẢ" : null,
+    m.clipped_points ? `${m.clipped_points} điểm bị kẹp` : null,
+  ].filter(Boolean);
+  return (
+    <div style={{ border: "1px solid var(--c-border, #8883)", borderRadius: 6, padding: 6 }}>
+      <Text size="xs" fw={600}>{title}</Text>
+      <Text size="xs" c="dimmed">{param.join(" · ")}{m.meta?.note ? ` · "${m.meta.note}"` : ""}</Text>
+      <Table fz="xs" className="real-joint-table">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Khớp</Table.Th>
+            <Table.Th>Lệch RMS</Table.Th>
+            <Table.Th>Lệch lớn nhất</Table.Th>
+            <Table.Th>Lệch hệ thống</Table.Th>
+            <Table.Th>Trễ</Table.Th>
+            {!compact && <Table.Th>RMS sau bù trễ</Table.Th>}
+            {!compact && <Table.Th>Rung</Table.Th>}
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {REAL_JOINTS.map((j) => {
+            const x = m.joints[j.name];
+            if (!x) return null;
+            return (
+              <Table.Tr key={j.name}>
+                <Table.Td>{j.label}</Table.Td>
+                <Table.Td c={x.rms > 5 ? "red" : undefined}>{x.rms}</Table.Td>
+                <Table.Td>{x.max}</Table.Td>
+                <Table.Td c={Math.abs(x.mean) > 3 ? "yellow" : undefined}>{x.mean}</Table.Td>
+                <Table.Td>{Math.round(x.lag_s * 1000)} ms</Table.Td>
+                {!compact && <Table.Td>{x.rms_lag}</Table.Td>}
+                {!compact && <Table.Td c={x.jitter > 2 * Math.max(x.jitter_target, 0.05) ? "red" : undefined}>{x.jitter} (đích {x.jitter_target})</Table.Td>}
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+      {!compact && (
+        <Text size="xs" c="dimmed">
+          Lệch hệ thống lớn ở một khớp = sai độ lệch / dấu trong bảng đối chiếu (hoặc võng do trọng lực). Trễ lớn mà RMS sau bù trễ nhỏ = tay chỉ chậm, chưa sai
+          hình học (tăng P, giảm tốc phát, kiểm Goal_Velocity). Rung cao hơn đích nhiều = P quá cao hoặc D thấp.{m.csv ? ` Dữ liệu thô: results/studio/play_logs/${m.csv}` : ""}
+        </Text>
+      )}
+    </div>
+  );
+}
+
 // Kịch bản: nạp quỹ đạo của một ván trong sim (theo seed) để tay thật làm theo. Cầu nối kẹp giới hạn hiệu chuẩn + tốc độ,
 // tay đi tới điểm đầu trước rồi mới chạy. Chiều / độ lệch sim→thật (config.REAL_*) CHƯA đo nên phải xem kế hoạch và canh tay.
 function PlayPanel({
@@ -527,6 +635,8 @@ function PlayPanel({
     [plan, setPlan] = useState<SeedPlan | null>(null),
     [err, setErr] = useState(""),
     [ready, setReady] = useState(false),
+    [note, setNote] = useState(""),
+    [history, setHistory] = useState<Measurement[]>([]),
     [loading, setLoading] = useState(false);
   const sources = catalog.sources.filter((s) => s.episodes.length);
   const src = sources.find((s) => s.id === source) ?? null;
@@ -542,6 +652,12 @@ function PlayPanel({
 
   const play = state?.play,
     last = state?.play_last;
+  const reportId = state?.play_report?.id;
+  useEffect(() => {
+    api<{ measurements?: Measurement[] }>("/studio/real/measurements")
+      .then((r) => setHistory(r.measurements ?? []))
+      .catch(() => {});
+  }, [reportId]);
   const running = !!play?.active;
   const torqueOn = !!state?.connected && !!state.torque && !state.estopped;
   const preview = async () => {
@@ -642,6 +758,7 @@ function PlayPanel({
           )}
         </>
       )}
+      <TextInput size="xs" label="Ghi chú lần đo" placeholder="vd: P=16, D=48, sau khi chỉnh offset khuỷu" value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={300} />
       <Checkbox
         size="xs"
         checked={ready}
@@ -656,7 +773,7 @@ function PlayPanel({
           color="teal"
           disabled={!plan || !ready || !torqueOn || running}
           loading={busy === "play-seed"}
-          onClick={() => command("play-seed", { source, episode: Number(episode), speed: speed / 100 })}
+          onClick={() => command("play-seed", { source, episode: Number(episode), speed: speed / 100, note })}
         >
           Chạy trên tay
         </Button>
@@ -676,6 +793,321 @@ function PlayPanel({
         <Text size="xs" c="dimmed">
           Lần phát trước kết thúc: {PLAY_REASON[last] ?? last}
         </Text>
+      )}
+      {!running && state?.play_report && !state.play_report.error && <MeasureTable m={state.play_report} title="Số đo lần vừa phát" />}
+      {state?.play_report?.error && <Text size="xs" c="red">Không ghi được số đo: {state.play_report.error}</Text>}
+      {history.length > 0 && (
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: 12 }}>Nhật ký đo ({history.length} lần gần nhất)</summary>
+          <Stack gap={6} mt={6}>
+            {history.map((m) => (
+              <MeasureTable key={m.id} m={m} title={`${m.id} · ${m.label}`} compact />
+            ))}
+          </Stack>
+        </details>
+      )}
+    </Stack>
+  );
+}
+
+// Đối chiếu từng bước: duyệt các bước của một seed, xem góc sim, giá trị tay thật tương ứng và góc đo được; đưa tay tới bước đó;
+// rồi chỉnh bảng đối chiếu sim<->thật (dấu, độ lệch, độ mở kẹp) cho khớp với cảnh trong sim. Lưu ở results/studio/real_map.json.
+function StepPanel({
+  state,
+  busy,
+  command,
+}: {
+  state: RealState | null;
+  busy: string;
+  command: (name: string, body?: object) => Promise<void>;
+}) {
+  const { catalog } = useStudio();
+  const [source, setSource] = useState<string | null>(null),
+    [episode, setEpisode] = useState<string | null>(null),
+    [data, setData] = useState<SeedSteps | null>(null),
+    [at, setAt] = useState(0),
+    [map, setMap] = useState<Mapping | null>(null),
+    [anchors, setAnchors] = useState<Anchor[]>([]),
+    [fit, setFit] = useState<{ resid: number[]; gripFit: boolean } | null>(null),
+    [err, setErr] = useState(""),
+    [saving, setSaving] = useState(false);
+  const sources = catalog.sources.filter((s) => s.episodes.length);
+  const src = sources.find((s) => s.id === source) ?? null;
+  useEffect(() => {
+    if (!source && sources.length) setSource(sources[0].id);
+  }, [sources, source]);
+  const load = async (keepAt = false) => {
+    if (!source || episode === null) return;
+    setErr("");
+    try {
+      const r = await api<SeedSteps & { error?: string }>(`/studio/real/seed-steps?source=${encodeURIComponent(source)}&episode=${episode}`);
+      if (r.error) throw new Error(r.error);
+      setData(r);
+      setMap((m) => (keepAt && m ? m : r.mapping));
+      setAt((a) => (keepAt ? Math.min(a, r.steps.length - 1) : 0));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    setData(null);
+    setAnchors([]);
+    setFit(null);
+    if (episode !== null) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, episode]);
+
+  const step = data?.steps[at];
+  const joints = state?.joints;
+  const canMove = !!state?.connected && !!state.torque && !state.estopped;
+  const saved = data?.mapping;
+  const dirty = !!map && !!saved && JSON.stringify(map) !== JSON.stringify(saved);
+  const setSign = (i: number, v: string | null) => v && setMap((m) => m && { ...m, sign: m.sign.map((x, k) => (k === i ? Number(v) : x)) });
+  const setOff = (i: number, v: number) => setMap((m) => m && { ...m, offset_deg: m.offset_deg.map((x, k) => (k === i ? v : x)) });
+  // Tay đang ở đúng tư thế cần có tại bước này: offset = góc sim - dấu x góc thật
+  const matchOffset = (i: number) => {
+    const name = REAL_JOINTS[i].name;
+    if (!step || !map || joints?.[name] == null) return;
+    setOff(i, Math.round((step.sim_deg[i] - map.sign[i] * joints[name]) * 10) / 10);
+  };
+  const save = async () => {
+    if (!map) return;
+    setSaving(true);
+    setErr("");
+    try {
+      const r = await api<Mapping & { error?: string }>("/studio/real/mapping", map);
+      if (r.error) throw new Error(r.error);
+      await load(true);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Stack p="sm" gap="sm">
+      <Group grow gap="xs" align="end">
+        <Select
+          size="xs"
+          label="Nguồn"
+          data={sources.map((s) => ({ value: s.id, label: s.title }))}
+          value={source}
+          onChange={(v) => {
+            setSource(v);
+            setEpisode(null);
+          }}
+          allowDeselect={false}
+          comboboxProps={{ withinPortal: true }}
+        />
+        <Select
+          size="xs"
+          label="Seed"
+          placeholder="Chọn seed"
+          searchable
+          data={(src?.episodes ?? []).map((e) => ({ value: String(e.index), label: `${e.seed ?? e.name} · ${e.success ? "ok" : "hỏng"}` }))}
+          value={episode}
+          onChange={setEpisode}
+          comboboxProps={{ withinPortal: true }}
+        />
+      </Group>
+      {err && <Text size="xs" c="red">{err}</Text>}
+      {data && step && map && (
+        <>
+          <div>
+            <Text size="xs" mb={4}>
+              Bước {step.i}/{data.frames - 1} · {step.t}s{data.stride > 1 ? ` (lấy thưa 1/${data.stride})` : ""}
+            </Text>
+            <Slider min={0} max={data.steps.length - 1} value={at} onChange={setAt} label={(v) => data.steps[v]?.i} />
+            <Group gap="xs" mt={6}>
+              <Button size="compact-xs" variant="default" disabled={at <= 0} onClick={() => setAt(at - 1)}>
+                ◀
+              </Button>
+              <Button size="compact-xs" variant="default" disabled={at >= data.steps.length - 1} onClick={() => setAt(at + 1)}>
+                ▶
+              </Button>
+              <Button
+                size="compact-xs"
+                color="teal"
+                disabled={!canMove}
+                loading={busy === "target"}
+                onClick={() => command("target", { joints: step.real })}
+              >
+                Đưa tay tới bước này
+              </Button>
+            </Group>
+          </div>
+          <Table fz="xs" className="real-joint-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Khớp</Table.Th>
+                <Table.Th>Sim</Table.Th>
+                <Table.Th>Quy đổi</Table.Th>
+                <Table.Th>Đo được</Table.Th>
+                <Table.Th>Lệch</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {REAL_JOINTS.map((j, i) => {
+                const want = step.real[j.name],
+                  now = joints?.[j.name];
+                const diff = now == null ? null : now - want;
+                return (
+                  <Table.Tr key={j.name}>
+                    <Table.Td>{j.label}</Table.Td>
+                    <Table.Td>{i < 5 ? `${step.sim_deg[i].toFixed(1)}°` : `${step.sim_grip_rad.toFixed(2)} rad`}</Table.Td>
+                    <Table.Td>{want.toFixed(1)}</Table.Td>
+                    <Table.Td>{now?.toFixed(1) ?? "—"}</Table.Td>
+                    <Table.Td c={diff != null && Math.abs(diff) > (i < 5 ? 3 : 5) ? "red" : undefined}>{diff == null ? "—" : diff.toFixed(1)}</Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+          <Text size="xs" c="dimmed">
+            Sim = góc khớp của ván tại bước này (độ; kẹp là độ mở hàm, rad). Quy đổi = giá trị gửi cho tay thật theo bảng bên dưới. Đo được = tay thật hiện tại.
+          </Text>
+          {step.ee_h_mm != null && (
+            <Text size="xs">
+              Sim: đầu kẹp cách mặt bàn <b>{step.ee_h_mm} mm</b>. Dùng thước đo trên tay thật: lệch nhiều thì bảng đối chiếu chưa đúng.
+            </Text>
+          )}
+
+          <Text size="sm" fw={600} mt={4}>
+            Đồng bộ bằng nhiều điểm
+            <InfoTip text="Càng nhiều điểm rải rộng càng tốt (4-6). Với mỗi điểm: đưa tay tới bước, rồi tự chỉnh các thanh trượt cho tay thật GIỐNG hệt tư thế sim (đầu kẹp cách bàn đúng số mm ở trên, hàm mở đúng độ), bấm Ghi điểm. Sau đó Tính bảng: hệ thống tìm dấu và độ lệch từng khớp sao cho sai số dư nhỏ nhất. Sai số dư mỗi khớp cho biết độ tin cậy; trên 3° nghĩa là các điểm mâu thuẫn nhau (đặt tay chưa chuẩn hoặc sim và tay khác hình học)." />
+          </Text>
+          <Group gap={4}>
+            <Text size="xs" c="dimmed">Bước gợi ý:</Text>
+            {suggestSteps(data.steps, 5).map((k) => (
+              <Button key={k} size="compact-xs" variant={k === at ? "filled" : "light"} onClick={() => setAt(k)}>
+                {data.steps[k].i}
+              </Button>
+            ))}
+          </Group>
+          <Group gap="xs">
+            <Button
+              size="compact-xs"
+              variant="light"
+              disabled={!joints || joints.gripper == null}
+              onClick={() => {
+                if (!joints) return;
+                setAnchors((a) => [...a, { i: step.i, sim_deg: step.sim_deg, sim_grip_rad: step.sim_grip_rad, ee_h_mm: step.ee_h_mm, real: { ...joints } }]);
+                setFit(null);
+              }}
+            >
+              Ghi điểm này ({anchors.length})
+            </Button>
+            <Button
+              size="compact-xs"
+              disabled={!anchors.length}
+              onClick={() => {
+                const r = fitMapping(anchors, map, data.grip_rad);
+                setMap(r.mapping);
+                setFit({ resid: r.resid, gripFit: r.gripFit });
+              }}
+            >
+              Tính bảng từ {anchors.length} điểm
+            </Button>
+            <Button size="compact-xs" variant="default" disabled={!anchors.length} onClick={() => (setAnchors([]), setFit(null))}>
+              Xoá điểm
+            </Button>
+          </Group>
+          {anchors.length > 0 && (
+            <Text size="xs" c="dimmed">
+              Điểm đã ghi: {anchors.map((a) => `#${a.i}`).join(", ")}
+              {anchors.length < 3 ? ". Nên ghi tối thiểu 3 điểm khác nhau nhiều." : ""}
+            </Text>
+          )}
+          {fit && (
+            <Text size="xs" c={Math.max(...fit.resid) > 3 ? "red" : "teal"}>
+              Sai số dư (°): {REAL_JOINTS.slice(0, 5).map((j, i) => `${j.label} ${fit.resid[i]}`).join(" · ")}.{" "}
+              {fit.gripFit ? "Đã khớp cả hai đầu kẹp." : "Chưa đủ điểm có độ mở kẹp khác nhau nên giữ đầu kẹp cũ."} Bảng bên dưới đã cập nhật, chưa lưu.
+            </Text>
+          )}
+
+          <Text size="sm" fw={600} mt={4}>
+            Bảng đối chiếu sim → thật
+            <InfoTip text="Góc sim = dấu x góc thật + độ lệch. Cách khớp: chọn bước mà sim có tư thế dễ nhận (vd kẹp chạm bàn), bấm Đưa tay tới bước này, kéo thanh trượt khớp cho tay thật trông giống hệt cảnh sim, rồi bấm 'Lấy độ lệch' ở từng khớp, cuối cùng Lưu." />
+          </Text>
+          <Table fz="xs" className="real-joint-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Khớp</Table.Th>
+                <Table.Th>Dấu</Table.Th>
+                <Table.Th>Độ lệch (°)</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {REAL_JOINTS.slice(0, 5).map((j, i) => (
+                <Table.Tr key={j.name}>
+                  <Table.Td>{j.label}</Table.Td>
+                  <Table.Td>
+                    <Select
+                      size="xs"
+                      w={64}
+                      data={[
+                        { value: "1", label: "+1" },
+                        { value: "-1", label: "−1" },
+                      ]}
+                      value={String(map.sign[i])}
+                      onChange={(v) => setSign(i, v)}
+                      allowDeselect={false}
+                      comboboxProps={{ withinPortal: true }}
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <NumberInput size="xs" w={86} step={0.5} decimalScale={1} value={map.offset_deg[i]} onChange={(v) => typeof v === "number" && setOff(i, v)} />
+                  </Table.Td>
+                  <Table.Td>
+                    <Button size="compact-xs" variant="light" disabled={joints?.[j.name] == null} onClick={() => matchOffset(i)}>
+                      Lấy độ lệch
+                    </Button>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          <Group gap="xs" align="end">
+            <NumberInput
+              size="xs"
+              label="Kẹp khi KHÉP (0-100)"
+              style={{ flex: 1 }}
+              value={map.gripper_closed}
+              onChange={(v) => typeof v === "number" && setMap({ ...map, gripper_closed: v })}
+            />
+            <Button size="compact-xs" variant="light" disabled={joints?.gripper == null} onClick={() => setMap({ ...map, gripper_closed: Math.round(joints!.gripper * 10) / 10 })}>
+              Lấy giá trị đo
+            </Button>
+          </Group>
+          <Group gap="xs" align="end">
+            <NumberInput
+              size="xs"
+              label={
+                <>
+                  Kẹp khi MỞ HẾT
+                  <InfoTip text="Giá trị kẹp thật ứng với hàm mở hết cỡ trong sim (1,2 rad). Nếu kẹp thật mở rộng hơn sim thì hạ số này xuống. Cách đo: Đưa tay tới bước có hàm mở, chỉnh kẹp cho bằng độ mở trong sim, rồi Lấy giá trị đo." />
+                </>
+              }
+              style={{ flex: 1 }}
+              value={map.gripper_open}
+              onChange={(v) => typeof v === "number" && setMap({ ...map, gripper_open: v })}
+            />
+            <Button size="compact-xs" variant="light" disabled={joints?.gripper == null} onClick={() => setMap({ ...map, gripper_open: Math.round(joints!.gripper * 10) / 10 })}>
+              Lấy giá trị đo
+            </Button>
+          </Group>
+          <Group gap="xs">
+            <Button size="xs" disabled={!dirty} loading={saving} onClick={save}>
+              Lưu bảng
+            </Button>
+            <Button size="xs" variant="default" disabled={!dirty} onClick={() => setMap(data.mapping)}>
+              Hoàn tác
+            </Button>
+            {dirty && <Text size="xs" c="yellow">Chưa lưu: bảng Quy đổi phía trên vẫn theo bảng cũ.</Text>}
+          </Group>
+        </>
       )}
     </Stack>
   );
@@ -724,7 +1156,12 @@ function TuningPanel({
         <Group gap="xs" align="end">
           <NumberInput
             size="xs"
-            label="Tốc độ tối đa mỗi khớp"
+            label={
+              <>
+                Tốc độ tối đa mỗi khớp
+                <InfoTip text={`Giới hạn tốc độ của cầu nối (độ mỗi giây, mỗi khớp): cầu nối chỉ dịch đích tối đa chừng này mỗi nhịp 30 Hz. Phạm vi ${Math.round(sLo * CONTROL_HZ)}-${Math.round(sHi * CONTROL_HZ)} °/s. Khác với Goal_Velocity trong động cơ (không chỉnh ở đây).`} />
+              </>
+            }
             suffix=" °/s"
             min={Math.round(sLo * CONTROL_HZ)}
             max={sHi * CONTROL_HZ}
@@ -761,14 +1198,20 @@ function TuningPanel({
           const [lo, hi] = ranges?.[f.reg] ?? [0, 254];
           // Mặc định LeRobot: khớp nào khác số đông thì ghi riêng tên (vd mô-men: "1000, Kẹp 500")
           const def = names.map((n) => defaults?.[n]?.[f.reg]);
-          const common = def.slice().sort((a, b) => def.filter((v) => v === b).length - def.filter((v) => v === a).length)[0];
-          const odd = names.filter((_, i) => def[i] !== common).map((n) => `${REAL_JOINTS.find((j) => j.name === n)?.label} ${defaults?.[n]?.[f.reg]}`);
-          const defText = [common, ...odd].join(", ");
+          const known = def.filter((v) => v !== undefined);
+          const common = known.slice().sort((a, b) => known.filter((v) => v === b).length - known.filter((v) => v === a).length)[0];
+          const odd = names.filter((_, i) => def[i] !== undefined && def[i] !== common).map((n) => `${REAL_JOINTS.find((j) => j.name === n)?.label} ${defaults?.[n]?.[f.reg]}`);
+          const defText = known.length ? [common, ...odd].join(", ") : "không đặt (xem số đọc từ tay)";
           return (
             <NumberInput
               key={f.reg}
               size="xs"
-              label={f.label}
+              label={
+                <>
+                  {f.label}
+                  <InfoTip text={`${f.hint}. Phạm vi ${lo}-${hi}. LeRobot mặc định: ${defText}.`} />
+                </>
+              }
               description={`LeRobot: ${defText}`}
               min={lo}
               max={hi}
@@ -780,14 +1223,10 @@ function TuningPanel({
           );
         })}
       </SimpleGrid>
-      <Text size="xs" c="dimmed">
-        {TUNING_FIELDS.map((f) => `${f.label}: ${f.hint}.`).join(" ")}
-      </Text>
       {torqueOn && (
         <Alert color="yellow" p="xs">
           <Text size="xs">
-            Đang giữ lực. PID, gia tốc, mô-men là thanh ghi EEPROM: động cơ chỉ cho ghi khi tắt lực. Hạ tay xuống thấp, bấm Dừng khẩn, ghi, rồi
-            Bật lực.
+            Đang giữ lực. PID, gia tốc, mô-men là thanh ghi EEPROM: động cơ chỉ cho ghi khi tắt lực. Đưa tay về vị trí nghỉ, bấm Tắt lực (chỉ sáng khi tay ở tư thế nghỉ hoặc Home), ghi, rồi Bật lực.
           </Text>
         </Alert>
       )}
