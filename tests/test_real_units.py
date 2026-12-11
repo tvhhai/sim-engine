@@ -28,7 +28,21 @@ def test_round_trip(measured):
     assert back == pytest.approx(real)
 
 
-def test_gripper_is_clamped():
-    _, grip = real_units.real_to_sim({**{n: 0.0 for n in real_units.ARM_JOINTS}, "gripper": 150.0})
-    assert grip == pytest.approx(config.GRIPPER_OPEN_RAD)
-    assert real_units.sim_to_real([0] * 5, -5.0)["gripper"] == pytest.approx(config.REAL_GRIPPER_CLOSED)
+def test_gripper_goes_past_command_open_up_to_joint_limit():
+    zero = {n: 0.0 for n in real_units.ARM_JOINTS}
+    open_pct = config.REAL_GRIPPER_OPEN
+    _, at_open = real_units.real_to_sim({**zero, "gripper": open_pct})
+    _, wider = real_units.real_to_sim({**zero, "gripper": open_pct * 1.2})
+    assert at_open == pytest.approx(config.GRIPPER_OPEN_RAD) and wider > at_open        # kéo quá mức lệnh mở: sim vẫn mở thêm
+    _, huge = real_units.real_to_sim({**zero, "gripper": 150.0})
+    assert huge == pytest.approx(config.JOINT_LIMITS_RAD["gripper"][1])                 # tới giới hạn cơ khí thì dừng
+    assert real_units.sim_to_real([0] * 5, -5.0)["gripper"] == pytest.approx(0.0)        # ra thật luôn trong 0-100
+
+
+def test_history_keeps_three_newest_without_duplicates(tmp_path, monkeypatch):
+    monkeypatch.setattr(real_units, "MAP_FILE", tmp_path / "mapping.json")
+    for i in range(5):
+        real_units.record_history({"offset_deg": [0, i, 0, 0, 0]})
+    real_units.record_history({"offset_deg": [0, 3, 0, 0, 0]})   # trùng bản cũ: lên cuối, không nhân đôi
+    got = [r["mapping"]["offset_deg"][1] for r in real_units.read_history()]
+    assert got == [2, 4, 3]

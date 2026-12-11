@@ -24,8 +24,9 @@ def real_to_sim(real: dict, mapping: dict | None = None) -> tuple[list[float], f
     arm = [s * math.radians(float(real[name])) + math.radians(off)
            for name, s, off in zip(ARM_JOINTS, mp["sign"], mp["offset_deg"])]
     frac = (float(real[GRIPPER]) - mp["gripper_closed"]) / (mp["gripper_open"] - mp["gripper_closed"])
-    frac = min(1.0, max(0.0, frac))
-    grip = config.GRIPPER_CLOSED_RAD + frac * (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD)
+    # Không kẹp ở "mở hết cỡ của lệnh" (GRIPPER_OPEN_RAD): tay thật mở rộng hơn thì sim cũng mở theo, tới giới hạn cơ khí của hàm kẹp sim
+    lo, hi = config.JOINT_LIMITS_RAD["gripper"]
+    grip = min(hi, max(lo, config.GRIPPER_CLOSED_RAD + frac * (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD)))
     return arm, grip
 
 
@@ -34,8 +35,7 @@ def sim_to_real(arm_rad, grip_rad: float) -> dict:
     out = {name: math.degrees((float(q) - math.radians(off)) / s)
            for name, q, s, off in zip(ARM_JOINTS, arm_rad, config.REAL_JOINT_SIGN, config.REAL_JOINT_OFFSET_DEG)}
     frac = (float(grip_rad) - config.GRIPPER_CLOSED_RAD) / (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD)
-    frac = min(1.0, max(0.0, frac))
-    out[GRIPPER] = config.REAL_GRIPPER_CLOSED + frac * (config.REAL_GRIPPER_OPEN - config.REAL_GRIPPER_CLOSED)
+    out[GRIPPER] = min(100.0, max(0.0, config.REAL_GRIPPER_CLOSED + frac * (config.REAL_GRIPPER_OPEN - config.REAL_GRIPPER_CLOSED)))
     return out
 
 
@@ -84,13 +84,15 @@ def history_file() -> Path:
     return MAP_FILE.with_name("mapping_history.jsonl")
 
 
+HISTORY_KEEP = 3   # chỉ giữ 3 bản mới nhất để bảng so sánh gọn
+
+
 def record_history(mapping: dict) -> None:
-    """Ghi mỗi bảng đã lưu (khác bản liền trước) vào mapping_history.jsonl để xem độ lệch có giảm dần qua từng lần chỉnh không."""
-    rows = read_history()
-    if rows and rows[-1]["mapping"] == mapping:
-        return
-    with history_file().open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "mapping": mapping}, ensure_ascii=False) + "\n")
+    """Ghi bảng đã lưu vào mapping_history.jsonl để xem độ lệch có giảm dần không. Bản trùng nội dung được đưa lên cuối, chỉ giữ HISTORY_KEEP bản mới nhất."""
+    rows = [r for r in read_history() if r.get("mapping") != mapping]
+    rows.append({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "mapping": mapping})
+    rows = rows[-HISTORY_KEEP:]
+    history_file().write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
 
 def read_history() -> list[dict]:

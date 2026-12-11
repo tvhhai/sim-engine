@@ -28,7 +28,7 @@ JOINT_LIMITS_RAD = {
 }
 
 # Tư thế "nhà" (home) tính bằng radian: GẤP GỌN sát đế như robot thật lúc nghỉ (đã kiểm tra không va chạm bàn / tay tự chạm)
-HOME_QPOS_RAD = np.array([0.0, -1.6, 1.55, 0.9, 0.0, 1.2])
+HOME_QPOS_RAD = np.array([0.0, -1.6, 1.485, 0.9, 0.0, 1.2])   # khuỷu 85,1° (trước 88,8°): tay thật khép khuỷu tới giới hạn cầu nối ~94,2° thì ứng với 85°
 GRIPPER_OPEN_RAD = 1.2      # lệnh mở hết cỡ (hàm di động), action[5] = +1
 GRIPPER_CLOSED_RAD = -0.1   # lệnh đóng/bóp chặt, action[5] = -1
 GRIPPER_REST_RAD = GRIPPER_CLOSED_RAD   # tư thế nghỉ/gấp gọn: kẹp KHÉP (như robot thật khi cất), bắt đầu và kết thúc ván đều thế

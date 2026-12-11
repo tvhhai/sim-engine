@@ -47,10 +47,18 @@ Sim và tay thật khớp nhau khi các thứ sau giống nhau trên mọi máy:
 - Phiên bản LeRobot (0.7.0) và `use_degrees=True` (mặc định bản này): đổi là đơn vị tay thật đổi.
 - Điều kiện vật lý: mặt bàn, vị trí đế tay, loại kẹp. Đổi bàn thì đánh dấu chạm lại.
 
+## Chuyển sang máy khác (Jetson, laptop khác)
+
+1. `git pull`, rồi `python -m sim_engine.tools.real_arm_config apply` để nạp hiệu chuẩn từ repo vào cache LeRobot của máy đó.
+2. `python -m sim_engine.tools.real_arm_config status` phải báo `khớp` cho calibration và leader_calibration; `mapping.json` và `tuning.json` được đọc thẳng từ repo.
+3. Cổng nối tay (COM5 trên Windows, `/dev/ttyACM0` trên Jetson) không lưu trong repo, truyền khi chạy cầu nối. Cắm đúng cánh tay đã hiệu chuẩn.
+4. Camera chưa có cấu hình trong repo; thêm sau khi lắp.
+5. Tư thế nghỉ sim (`config.HOME_QPOS_RAD`, khuỷu 85,1°) nằm trong mã nên đi cùng git.
+
 ## Số đo hiện có (ghi lại để đối chiếu, không dùng làm nguồn)
 
 - Hiệu chuẩn follower (`calibration.json`): nửa hành trình thật ±115,6° (pan), ±102,8° (vai), ±97,2° (khuỷu), ±104,2° (cổ tay); sim: ±110°, ±100°, ±96,8°, ±95°.
 - Thanh ghi đọc 2026-12-11: P/I/D 16/0/32, Acceleration 254, Max_Torque_Limit 1000 (kẹp 500), Goal_Velocity 0, dead zone 1, Protection_Current 310 (kẹp 250), Overload_Torque 80 (kẹp 25).
 - Khuỷu dừng cách đích khoảng +3° khi mở ra (P=16 thấp so với tải trọng lực); chưa chỉnh.
-- Chạm bàn 2026-12-11 (`touch_log_2026-12-11.jsonl`, 4 điểm, 3 tầm với 20-34 cm): bảng cũ cho sim cao hơn thật 2,6 / 10,9 / 17,3 mm; gợi ý `offset_deg` = [0, +3,94, −7,92, −7,12, 0] (vai, khuỷu, cổ tay), sai số còn lại < 0,5 mm. Bảng này **đã áp** và là nội dung `mapping.json` hiện tại.
+- Chạm bàn 2026-12-11 (`touch_log_2026-12-11.jsonl`, 4 điểm, 3 tầm với 20-34 cm): bảng cũ cho sim cao hơn thật 2,6 / 10,9 / 17,3 mm; gợi ý `offset_deg` = [0, +3,94, −7,92, −7,12, 0] (vai, khuỷu, cổ tay), sai số còn lại < 0,5 mm. Bảng này đã áp, sau đó thay bằng bản 5 ràng buộc (4 điểm bàn + chạm khớp 2): `offset_deg` = [0, +3,03, −9,11, −2,74, 0], sai số còn lại ≤ 1,5 mm, là nội dung `mapping.json` hiện tại.
 - Pan, roll, kẹp: chưa có mốc đo.

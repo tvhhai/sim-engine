@@ -1,7 +1,3 @@
 {"ts": "2026-12-11 14:50", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, 0.0, 0.0, 0.0, 0.0], "gripper_closed": 0.0, "gripper_open": 100.0}}
-{"ts": "2026-12-11 14:56", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, -2.63, -6.38, -1.34, 0.0], "gripper_closed": 0.0, "gripper_open": 100.0}}
-{"ts": "2026-12-11 15:10", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, 3.94, -7.92, -7.12, 0.0], "gripper_closed": 0.0, "gripper_open": 100.0}}
-{"ts": "2026-12-11 15:20", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, 3.94, -7.92, -7.12, 0.0], "gripper_closed": 0.0, "gripper_open": 58.0}}
-{"ts": "2026-12-11 15:34", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, -6.06, 2.08, -3.3, 0.0], "gripper_closed": 0.0, "gripper_open": 58.0}}
 {"ts": "2026-12-11 15:40", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, 3.94, -7.92, -7.12, 0.0], "gripper_closed": 0.0, "gripper_open": 58.0}}
 {"ts": "2026-12-11 15:45:06", "mapping": {"sign": [1, 1, 1, 1, 1], "offset_deg": [0.0, 3.03, -9.11, -2.74, 0.0], "gripper_closed": 0.0, "gripper_open": 58.0}}
