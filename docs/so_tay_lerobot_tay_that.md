@@ -414,7 +414,7 @@ cầu nối còn kẹp giới hạn và `max_step`. API: `GET /studio/real/seed-
 
 **Thẻ Đối chiếu (khớp sim với tay thật).** Chọn seed, kéo thanh trượt qua từng bước: bảng hiện góc sim, giá trị quy đổi gửi cho tay, góc đo được và độ lệch
 (đỏ khi lệch quá 3° / 5 đơn vị kẹp). **Đưa tay tới bước này** đặt đích bằng giá trị quy đổi. Bảng đối chiếu `góc sim = dấu x góc thật + độ lệch` (và hai đầu kẹp 0-100)
-sửa được ngay trong thẻ, lưu ở `results/studio/real_map.json`, nạp lại mỗi lần mở Studio và áp cho cả thẻ Kịch bản. Cách khớp: chọn bước dễ nhận (kẹp chạm bàn), đưa tay tới,
+sửa được ngay trong thẻ, lưu ở `real_arm/<id>/mapping.json` (có commit, dùng chung mọi máy), nạp lại mỗi lần mở Studio và áp cho cả thẻ Kịch bản. Cách khớp: chọn bước dễ nhận (kẹp chạm bàn), đưa tay tới,
 kéo thanh trượt từng khớp cho tay giống cảnh sim, bấm **Lấy độ lệch** ở khớp đó, rồi **Lưu bảng**. Kẹp: đặt kẹp thật bằng độ mở trong sim rồi **Lấy giá trị đo** cho đầu khép / mở.
 Thẻ Tinh chỉnh có biểu tượng (i) giải thích từng thông số, phạm vi và mặc định. `Goal_Velocity` không nằm trong thẻ này (xem `check_real_arms speed`).
 
@@ -483,7 +483,7 @@ Thông số tinh chỉnh:
 - Năm thanh ghi này nằm trong EEPROM của STS3215: động cơ chỉ cho ghi khi **đã tắt lực**. Hạ tay xuống thấp → Dừng khẩn (Esc) →
   sửa → **Ghi vào động cơ** → Bật lực. Tốc độ thì đổi được lúc đang giữ lực.
 - `lerobot` đặt lại P / I / D mặc định mỗi lần kết nối (`configure()`), nên cầu nối lưu phần đã chỉnh theo id vào
-  `~/.cache/sim_engine/real_tuning/<id>.json` và tự ghi lại sau khi kết nối. **Về mặc định LeRobot** xoá file đó.
+  `real_arm/<id>/tuning.json` (có commit, dùng chung mọi máy; chuyển máy xem `real_arm/README.md`) và tự ghi lại sau khi kết nối. **Về mặc định LeRobot** xoá file đó.
 - Chỉnh ở đây chỉ ảnh hưởng cầu nối. `lerobot-teleoperate` / `lerobot-record` vẫn dùng PID mặc định (hoặc `--robot.position_p_coefficient`, `--robot.position_d_coefficient`).
 
 An toàn đã có trong cầu nối:

@@ -78,7 +78,7 @@ export type RealState = {
   tuning_defaults?: Tuning;
   tuning_ranges?: Record<string, [number, number]>;
   max_step_range?: [number, number];
-  sim?: { pose: Record<string, BodyPose>; ee: Vec3; sim_deg: number[]; sim_grip_rad: number };
+  sim?: { pose: Record<string, BodyPose>; ee: Vec3; ee_h_mm?: number; sim_deg: number[]; sim_grip_rad: number };
 };
 
 export type Status = { label: string; color: string; canMove: boolean; canEnable: boolean };
@@ -251,3 +251,20 @@ export function fitMapping(anchors: Anchor[], cur: Mapping, gripRad: [number, nu
   }
   return { mapping: { sign, offset_deg: offset, gripper_closed: closed, gripper_open: open }, resid, gripFit };
 }
+
+export type Touch = {
+  ts: string;
+  kind?: "table" | "link"; // table: mũi kẹp chạm bàn; link: cụm kẹp chạm thân `target`
+  target?: string | null;
+  gap_mm?: number; // khe (hoặc độ cao mũi kẹp trên bàn) thực đo; 0 = chạm
+  idx?: number; // số dòng trong touch_log.jsonl (để xoá)
+  note: string;
+  joints: RealJoints;
+  load: Record<string, number | null>;
+  sim_deg: number[];
+  ee_h_mm: number; // độ cao mũi kẹp theo sim tại góc tay thật lúc đánh dấu (mm)
+  err_mm: number; // bàn: ee_h_mm trừ mức chạm của sim (6,5 mm); thân: khe hở sim tới thân đó (mm). Dương = sim còn hở dù tay thật đã chạm
+};
+export type TouchFit = { n: number; mean_err_mm: number; std_err_mm: number; delta_deg: number[]; offset_deg: number[]; resid_mm: number[]; note: string };
+export type TouchPose = { i: number; reach_cm: number; ee_h_mm: number; sim_deg: number[]; real: RealJoints };
+export type TouchHistoryRow = { ts: string; mapping: Mapping; n: number; rms_mm: number | null; max_mm: number };

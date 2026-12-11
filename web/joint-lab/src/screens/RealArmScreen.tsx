@@ -26,7 +26,7 @@ import { Panel } from "../components/Panel";
 import { SceneView } from "../components/LazySceneView";
 import { useStudio } from "../studio/StudioContext";
 import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, fitMapping, statusOf, suggestSteps, statusText, telemetryLevel, throttle } from "../studio/realArm";
-import type { Anchor, Mapping, Measurement, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort } from "../studio/realArm";
+import type { Anchor, Mapping, Measurement, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort, Touch, TouchFit, TouchHistoryRow, TouchPose } from "../studio/realArm";
 
 const POLL_MS = 100; // hỏi trạng thái 10 lần/giây
 const SEND_MS = 100; // gửi đích tối đa 10 lần/giây khi kéo thanh trượt
@@ -451,6 +451,7 @@ export default function RealArmScreen() {
               <Tabs.Tab value="tuning">Tinh chỉnh</Tabs.Tab>
               <Tabs.Tab value="play">Kịch bản</Tabs.Tab>
               <Tabs.Tab value="steps">Đối chiếu</Tabs.Tab>
+              <Tabs.Tab value="touch">Chạm bàn</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="angles">
           <Table striped fz="sm" className="real-joint-table">
@@ -499,6 +500,9 @@ export default function RealArmScreen() {
             </Tabs.Panel>
             <Tabs.Panel value="steps">
               <StepPanel state={state} busy={busy} command={command} />
+            </Tabs.Panel>
+            <Tabs.Panel value="touch">
+              <TouchPanel state={state} busy={busy} command={command} />
             </Tabs.Panel>
           </Tabs>
         </Panel>
@@ -564,6 +568,261 @@ function InfoTip({ text }: { text: string }) {
 }
 
 // Bảng số đo một lần phát: sai số tay thật so với quỹ đạo sim, kèm thông số lúc đo để so sánh các lần
+const NUDGE_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"] as const;
+const NUDGE_STEPS = [-5, -1, -0.5, 0.5, 1, 5];
+const TOUCH_HIDE_KEY = "sim-studio-touch-poses-hidden";
+
+/** Đo độ lệch bằng mặt bàn: chỉnh từng khớp (hoặc đưa tới tư thế gợi ý) cho mũi kẹp chạm bàn thật, bấm đánh dấu. Độ cao sim tại góc đó là sai số. */
+function TouchPanel({
+  state,
+  busy,
+  command,
+}: {
+  state: RealState | null;
+  busy: string;
+  command: (name: string, body?: object) => Promise<void>;
+}) {
+  const [touches, setTouches] = useState<Touch[]>([]),
+    [fit, setFit] = useState<TouchFit | null>(null),
+    [poses, setPoses] = useState<TouchPose[]>([]),
+    [note, setNote] = useState(""),
+    [gap, setGap] = useState<number | string>(""),
+    [history, setHistory] = useState<TouchHistoryRow[]>([]),
+    [hidePoses, setHidePoses] = useState(() => localStorage.getItem(TOUCH_HIDE_KEY) === "1"),
+    [err, setErr] = useState(""),
+    [saving, setSaving] = useState(false);
+  const status = statusOf(state);
+  const target = state?.target ?? null;
+  const reload = useCallback(async () => {
+    try {
+      const r = await api<{ touches: Touch[]; fit: TouchFit | null }>("/studio/real/touches");
+      setTouches(r.touches);
+      setFit(r.fit);
+      const h = await api<{ history: TouchHistoryRow[] }>("/studio/real/touch-history");
+      setHistory(h.history);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+    api<{ poses: TouchPose[]; error?: string }>("/studio/real/touch-poses")
+      .then((r) => setPoses(r.poses ?? []))
+      .catch(() => setPoses([]));
+  }, [reload]);
+
+  const nudge = (name: string, d: number) => {
+    if (!target) return;
+    void command("target", { joints: { [name]: target[name] + d } });
+  };
+  const mark = async (kind: "table" | "link" = "table", target?: string) => {
+    setErr("");
+    try {
+      await api("/studio/real/touch", { note, kind, target, gap_mm: gap === "" ? 0 : Number(gap) });
+      setNote("");
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const apply = async () => {
+    if (!fit) return;
+    setSaving(true);
+    try {
+      await api("/studio/real/mapping", { offset_deg: fit.offset_deg });
+      setErr("");
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const h = state?.sim?.ee_h_mm;
+
+  return (
+    <Stack gap="sm" p="sm">
+      <Text size="sm">
+        Chỉnh từng khớp cho mũi kẹp (kẹp khép) vừa chạm mặt bàn thật, rồi bấm <b>Đánh dấu chạm bàn</b>. Sim tính độ cao mũi kẹp từ góc thật lúc đó:
+        sim chạm bàn khi mũi kẹp ở khoảng <b>6,5 mm</b>, nên nếu bảng quy đổi đúng thì ra ~6,5 mm; chênh bao nhiêu chính là sai số (cột Sai số). Mỗi lần đánh dấu ghi vào{" "}
+        <Code>results/studio/touch_log.jsonl</Code>. Nên đánh dấu 3+ điểm ở các tầm với khác nhau.
+      </Text>
+      <Group gap="lg">
+        <Text size="sm">
+          Mũi kẹp theo sim:{" "}
+          <b>{h === undefined ? "—" : `${h.toFixed(1)} mm`}</b> {h !== undefined && (h > 0 ? "trên mặt bàn" : "dưới mặt bàn")}
+        </Text>
+      </Group>
+      {NUDGE_JOINTS.map((name) => (
+        <Group key={name} gap={6} wrap="nowrap">
+          <Text size="sm" w={110}>
+            {REAL_JOINTS.find((j) => j.name === name)?.label}
+          </Text>
+          <Text size="sm" w={64} ta="right" className="num">
+            {state?.joints?.[name]?.toFixed(1) ?? "—"}°
+          </Text>
+          {NUDGE_STEPS.map((d) => (
+            <Button key={d} size="compact-xs" variant="default" disabled={!status.canMove || !target} onClick={() => nudge(name, d)}>
+              {d > 0 ? `+${d}` : d}
+            </Button>
+          ))}
+        </Group>
+      ))}
+      {poses.length > 0 && !hidePoses && (
+        <Group gap={6}>
+          <Text size="sm">Đi tới điểm đo rồi tinh chỉnh bằng các nút ± ở trên:</Text>
+          {poses.map((p, k) => (
+            <Button key={p.i} size="xs" variant="light" disabled={!status.canMove} onClick={() => command("target", { joints: p.real })}>
+              Điểm {k + 1} · tầm {p.reach_cm.toFixed(0)} cm
+            </Button>
+          ))}
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            onClick={() => {
+              localStorage.setItem(TOUCH_HIDE_KEY, "1");
+              setHidePoses(true);
+            }}
+          >
+            Ẩn điểm gợi ý
+          </Button>
+        </Group>
+      )}
+      <Group gap="xs">
+        <TextInput size="xs" w={220} placeholder="Ghi chú (vd: chạm hơi nặng)" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+        <Tooltip label="Chưa chạm hẳn thì đo khe bằng thước (mm) rồi nhập; để trống = vừa chạm. Sim phải ra đúng số này.">
+          <NumberInput size="xs" w={120} min={-5} max={100} step={0.5} placeholder="Khe đo (mm)" value={gap} onChange={setGap} />
+        </Tooltip>
+        <Button size="xs" disabled={!status.canMove} onClick={() => void mark()}>
+          Đánh dấu chạm bàn
+        </Button>
+        <Tooltip label="Kẹp vừa chạm thân khớp 2 (vai): ở sim khe hở giữa chúng phải bằng 0. Giúp tách lỗi cổ tay khỏi vai / khuỷu.">
+          <Button size="xs" variant="light" disabled={!status.canMove} onClick={() => void mark("link", "shoulder")}>
+            Kẹp chạm khớp 2
+          </Button>
+        </Tooltip>
+        <Tooltip label="Kẹp vừa chạm thân tay trên (đoạn giữa khớp 2 và khuỷu).">
+          <Button size="xs" variant="light" disabled={!status.canMove} onClick={() => void mark("link", "upper_arm")}>
+            Kẹp chạm tay trên
+          </Button>
+        </Tooltip>
+        <Button
+          size="xs"
+          variant="default"
+          disabled={!touches.length}
+          onClick={() => api("/studio/real/touch-clear", {}).then(reload).catch((e: Error) => setErr(e.message))}
+        >
+          Xoá hết
+        </Button>
+      </Group>
+      {err && <Alert color="red">{err}</Alert>}
+      {touches.length > 0 && (
+        <Table striped fz="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Giờ</Table.Th>
+              <Table.Th>Loại</Table.Th>
+              <Table.Th>Xoay / Vai / Khuỷu / Cổ tay (°)</Table.Th>
+              <Table.Th>Tải vai / khuỷu</Table.Th>
+              <Table.Th>Độ cao mũi kẹp sim (mm)</Table.Th>
+              <Table.Th>Sai số: bàn = độ cao − 6,5; thân = khe hở (mm)</Table.Th>
+              <Table.Th>Khe đo</Table.Th>
+              <Table.Th>Ghi chú</Table.Th>
+              <Table.Th />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {touches.map((t) => (
+              <Table.Tr key={t.idx ?? t.ts + t.joints.shoulder_lift}>
+                <Table.Td>{t.ts.slice(11)}</Table.Td>
+                <Table.Td>{t.kind === "link" ? (t.target === "shoulder" ? "chạm khớp 2" : "chạm tay trên") : "chạm bàn"}</Table.Td>
+                <Table.Td className="num">
+                  {NUDGE_JOINTS.map((n) => t.joints[n].toFixed(1)).join(" / ")}
+                </Table.Td>
+                <Table.Td className="num">{`${t.load.shoulder_lift ?? "—"} / ${t.load.elbow_flex ?? "—"}`}</Table.Td>
+                <Table.Td className="num">{t.ee_h_mm.toFixed(1)}</Table.Td>
+                <Table.Td className="num">{t.err_mm.toFixed(1)}</Table.Td>
+                <Table.Td className="num">{t.gap_mm ? `${t.gap_mm} mm` : "chạm"}</Table.Td>
+                <Table.Td>{t.note}</Table.Td>
+                <Table.Td>
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    color="red"
+                    onClick={() => api("/studio/real/touch-delete", { idx: [t.idx] }).then(reload).catch((e: Error) => setErr(e.message))}
+                  >
+                    Xoá
+                  </Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+      {history.length > 0 && (
+        <Stack gap={4}>
+          <Text size="sm" fw={600}>
+            Qua từng lần chỉnh bảng quy đổi: sai số của cùng các điểm đang có
+          </Text>
+          <Table fz="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>#</Table.Th>
+                <Table.Th>Lúc lưu</Table.Th>
+                <Table.Th>Lệch vai / khuỷu / cổ tay (°)</Table.Th>
+                <Table.Th>Kẹp mở</Table.Th>
+                <Table.Th>RMS (mm)</Table.Th>
+                <Table.Th>Lớn nhất (mm)</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {history.map((h, k) => {
+                const prev = k > 0 ? history[k - 1].rms_mm : null;
+                const trend = prev === null || h.rms_mm === null ? "" : h.rms_mm < prev - 0.05 ? " ↓" : h.rms_mm > prev + 0.05 ? " ↑" : " =";
+                return (
+                  <Table.Tr key={h.ts + k}>
+                    <Table.Td>{k + 1}</Table.Td>
+                    <Table.Td>{h.ts.slice(5)}</Table.Td>
+                    <Table.Td className="num">{h.mapping.offset_deg.slice(1, 4).join(" / ")}</Table.Td>
+                    <Table.Td className="num">{h.mapping.gripper_open}</Table.Td>
+                    <Table.Td className="num">{h.rms_mm ?? "—"}{trend}</Table.Td>
+                    <Table.Td className="num">{h.max_mm}</Table.Td>
+                    <Table.Td>
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        onClick={() => api("/studio/real/mapping", h.mapping).then(reload).catch((e: Error) => setErr(e.message))}
+                      >
+                        Dùng lại
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </Stack>
+      )}
+      {fit && (
+        <Alert color="blue" title={`Gợi ý từ ${fit.n} điểm`}>
+          <Text size="sm">
+            Sai số trung bình {fit.mean_err_mm} mm (độ lệch chuẩn {fit.std_err_mm} mm). Cộng vào độ lệch (vai, khuỷu, cổ tay):{" "}
+            <b>{fit.delta_deg.map((d) => `${d > 0 ? "+" : ""}${d}°`).join(" / ")}</b>, sai số còn lại {fit.resid_mm.join(", ")} mm.
+          </Text>
+          <Text size="xs" c="dimmed">
+            {fit.note}
+          </Text>
+          <Button mt="xs" size="xs" loading={saving} onClick={() => void apply()}>
+            Áp dụng vào bảng quy đổi
+          </Button>
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
 function MeasureTable({ m, title, compact }: { m: Measurement; title: string; compact?: boolean }) {
   const t = m.tuning?.shoulder_pan;
   const param = [
@@ -811,7 +1070,7 @@ function PlayPanel({
 }
 
 // Đối chiếu từng bước: duyệt các bước của một seed, xem góc sim, giá trị tay thật tương ứng và góc đo được; đưa tay tới bước đó;
-// rồi chỉnh bảng đối chiếu sim<->thật (dấu, độ lệch, độ mở kẹp) cho khớp với cảnh trong sim. Lưu ở results/studio/real_map.json.
+// rồi chỉnh bảng đối chiếu sim<->thật (dấu, độ lệch, độ mở kẹp) cho khớp với cảnh trong sim. Lưu ở real_arm/<id>/mapping.json.
 function StepPanel({
   state,
   busy,
@@ -1241,7 +1500,7 @@ function TuningPanel({
       <Text size="xs" c="dimmed">
         {state.mode === "fake"
           ? "Giả lập: chỉ đổi trong bộ nhớ, không lưu."
-          : `Lưu theo id "${state.id}" ở ~/.cache/sim_engine/real_tuning; lần kết nối sau cầu nối tự ghi lại (LeRobot luôn đặt lại PID mặc định khi kết nối).`}
+          : `Lưu theo id "${state.id}" ở real_arm/<id>/tuning.json (có commit); lần kết nối sau cầu nối tự ghi lại (LeRobot luôn đặt lại PID mặc định khi kết nối).`}
       </Text>
     </Stack>
   );
