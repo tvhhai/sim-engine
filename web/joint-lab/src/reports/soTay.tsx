@@ -8,12 +8,14 @@ export const soTay: ReportDef = {
     {"id": "moi-truong", "label": "1. Mở môi trường"},
     {"id": "cam-day", "label": "2. Cắm dây và nguồn"},
     {"id": "lan-dau", "label": "3. Lần đầu trên laptop"},
+    {"id": "doi-may", "label": "3b. Đổi máy: apply config"},
     {"id": "teleop", "label": "4. Teleop và kiểm tra"},
     {"id": "check", "label": "5. Script check_real_arms"},
     {"id": "hai-loi", "label": "6. Hai lỗi đang gặp"},
     {"id": "record", "label": "7. Ghi dataset"},
     {"id": "studio", "label": "7b. Studio: màn Tay thật"},
-    {"id": "thu-tu", "label": "8. Thứ tự làm"},
+    {"id": "cham-ban", "label": "7c. Khớp sim với tay thật"},
+    {"id": "thu-tu", "label": "8. Thứ tự lệnh đầu-cuối"},
     {"id": "nhat-ky", "label": "9. Nhật ký đo"},
   ],
   Body: () => (
@@ -47,14 +49,14 @@ lerobot/motors/motors_bus.py
 <a href="https://huggingface.co/docs/lerobot/so101">
 SO-101
 </a>
-{" "}chính thức.
+{" "}chính thức. Thứ tự lệnh từ đầu đến cuối: mục 8; đổi máy: mục 3b.
 </p>
 <p className="source">
 Bản gốc:{" "}
 <code>
 docs/so_tay_lerobot_tay_that.md
 </code>
-{" "}· cập nhật 2026-12-10 · phần mô phỏng (camera, ACT) xem{" "}
+{" "}· cập nhật 2026-12-11 · phần mô phỏng (camera, ACT) xem{" "}
 <code>
 docs/chuan_bi_tay_that.md
 </code>
@@ -182,14 +184,18 @@ learning/check_real_arms.py
 File hiệu chuẩn
 </td>
 <td>
-<b>
-Chưa có
-</b>
-{" "}(
+có trong repo
+{" "}
 <code>
-~/.cache/huggingface/lerobot/calibration
+sim-engine/real_arm/my_follower/
 </code>
-{" "}trống). Hiệu chuẩn lại hoặc chép từ máy cũ (mục 3).
+; chép vào cache LeRobot bằng
+{" "}
+<code>
+real_arm_config apply
+</code>
+{" "}
+(mục 3b). Chưa có thì hiệu chuẩn (mục 3.3)
 </td>
 </tr>
 <tr>
@@ -877,7 +883,7 @@ C:\Users\Admin\.cache\huggingface\lerobot\calibration\robots\so_follower\my_foll
 </li>
 </ol>
 <p>
-Đã hiệu chuẩn ở máy khác: chép hai file json sang đúng hai thư mục trên (giữ tên id). Bản 0.7.0 dùng thư mục{" "}
+Đã hiệu chuẩn ở máy khác: dùng real_arm_config apply (mục 3b), hoặc chép hai file json sang đúng hai thư mục trên (giữ tên id). Bản 0.7.0 dùng thư mục{" "}
 <code>
 so_follower
 </code>
@@ -899,6 +905,332 @@ c
 </code>
 {" "}= hiệu chuẩn lại.
 </p>
+<h2 id="doi-may">
+3b. Đổi máy (Jetson, laptop khác): nạp cấu hình bằng hai lệnh
+</h2>
+<p>
+Mọi thứ đã chỉnh cho tay thật nằm trong repo ở
+{" "}
+<code>
+sim-engine/real_arm/my_follower/
+</code>
+, nên máy nào kéo repo về cũng có cùng số. Chỉ hai file hiệu chuẩn LeRobot phải
+{" "}
+<b>
+chép vào cache của máy
+</b>
+{" "}
+(LeRobot đọc ở đó); lệnh
+{" "}
+<code>
+apply
+</code>
+{" "}
+làm việc này.
+</p>
+<div className="table-wrap">
+<table>
+<tbody>
+<tr>
+<th>
+File trong
+{" "}
+<code>
+real_arm/my_follower/
+</code>
+</th>
+<th>
+Nội dung
+</th>
+<th>
+Cần
+{" "}
+<code>
+apply
+</code>
+?
+</th>
+</tr>
+<tr>
+<td>
+<code>
+calibration.json
+</code>
+,
+{" "}
+<code>
+leader_calibration.json
+</code>
+</td>
+<td>
+Hiệu chuẩn follower và leader
+</td>
+<td>
+<b>
+Có
+</b>
+: chép vào
+{" "}
+<code>
+~/.cache/huggingface/lerobot/calibration/...
+</code>
+{" "}
+(bản cũ trên máy được lưu thành
+{" "}
+<code>
+.bak-{"<"}giờ{">"}
+</code>
+)
+</td>
+</tr>
+<tr>
+<td>
+<code>
+mapping.json
+</code>
+,
+{" "}
+<code>
+mapping_history.jsonl
+</code>
+</td>
+<td>
+Bảng quy đổi sim ↔ thật, lịch sử 3 bản gần nhất
+</td>
+<td>
+Không: Studio đọc thẳng từ repo
+</td>
+</tr>
+<tr>
+<td>
+<code>
+tuning.json
+</code>
+</td>
+<td>
+P / I / D, gia tốc, mô-men đã chỉnh
+</td>
+<td>
+Không: cầu nối đọc thẳng từ repo và tự ghi lại vào động cơ khi kết nối
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>
+<b>
+Máy mới, hai lệnh
+</b>
+{" "}
+(đứng ở
+{" "}
+<code>
+VLA
+</code>
+, dùng Python của venv Studio hoặc venv LeRobot đều được):
+</p>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config apply"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config status"}
+</code>
+</pre>
+</Cmd>
+<p>
+<code>
+status
+</code>
+{" "}
+phải báo
+{" "}
+<code>
+khớp
+</code>
+{" "}
+cho
+{" "}
+<code>
+calibration.json
+</code>
+{" "}
+và
+{" "}
+<code>
+leader_calibration.json
+</code>
+, và
+{" "}
+<code>
+có trong repo (dùng thẳng)
+</code>
+{" "}
+cho
+{" "}
+<code>
+mapping.json
+</code>
+.
+{" "}
+<code>
+KHÁC NHAU
+</code>
+{" "}
+nghĩa là cache của máy khác repo: chọn một bên (chạy
+{" "}
+<code>
+apply
+</code>
+{" "}
+để lấy bản repo, hoặc
+{" "}
+<code>
+export
+</code>
+{" "}
+bên dưới để đẩy bản máy này lên repo). Muốn xem trước không ghi gì: thêm
+{" "}
+<code>
+--dry-run
+</code>
+. Id khác mặc định: thêm
+{" "}
+<code>
+--id {"<"}id follower{">"}
+</code>
+{" "}
+và
+{" "}
+<code>
+--leader-id {"<"}id leader{">"}
+</code>
+.
+</p>
+<p>
+<b>
+Sau khi hiệu chuẩn lại tay
+</b>
+{" "}
+(hoặc đổi tay), mang số mới về repo để mọi máy dùng chung:
+</p>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config export"}
+</code>
+</pre>
+</Cmd>
+<p>
+Rồi
+{" "}
+<code>
+git add sim-engine/real_arm
+</code>
+, commit, push. Máy kia
+{" "}
+<code>
+git pull
+</code>
+{" "}
+và chạy lại
+{" "}
+<code>
+apply
+</code>
+.
+</p>
+<p>
+Không nằm trong repo, phải làm tay trên máy mới:
+</p>
+<ul>
+<li>
+<b>
+Cổng COM
+</b>
+: COM5 / COM6 là của laptop này; Jetson thường là
+{" "}
+<code>
+/dev/ttyACM0
+</code>
+,
+{" "}
+<code>
+/dev/ttyACM1
+</code>
+{" "}
+(thêm người dùng vào nhóm
+{" "}
+<code>
+dialout
+</code>
+). Chạy
+{" "}
+<code>
+lerobot-find-port
+</code>
+{" "}
+rồi nhập cổng ở Studio hoặc lệnh. Calibration gắn với
+{" "}
+<b>
+cánh tay
+</b>
+, không gắn với máy, nên cổng đổi thì hiệu chuẩn vẫn dùng được.
+</li>
+<li>
+<b>
+Môi trường
+</b>
+: LeRobot đúng bản
+{" "}
+<code>
+0.7.0
+</code>
+{" "}
+với
+{" "}
+<code>
+use_degrees=True
+</code>
+{" "}
+(đổi bản hay đổi cờ này là đổi đơn vị góc). Venv LeRobot ở chỗ khác
+{" "}
+<code>
+D:/vla/venv-lerobot
+</code>
+{" "}
+thì đặt biến
+{" "}
+<code>
+SIM_REAL_PYTHON
+</code>
+{" "}
+trỏ tới Python của nó trước khi mở Studio.
+</li>
+<li>
+<b>
+Camera
+</b>
+: chưa có cấu hình trong repo; chạy
+{" "}
+<code>
+lerobot-find-cameras opencv
+</code>
+{" "}
+trên máy mới rồi ghi số (mục 4, 7).
+</li>
+<li>
+<b>
+Cảnh vật lý
+</b>
+: mặt bàn, chỗ đặt đế, loại kẹp. Đổi bàn thì làm lại mục 7c.
+</li>
+</ul>
 <h2 id="teleop">
 4. Teleop và các lệnh kiểm tra
 </h2>
@@ -2420,7 +2752,7 @@ cầu nối
 {" "}tới nó.
 </p>
 <div className="flow">
-Trình duyệt (màn Tay thật) -{">"} Studio :8770 /studio/real/* -{">"} cầu nối :8781 (venv LeRobot) -{">"} SO101Follower -{">"} động cơ | tính tư thế 3D bằng MuJoCo (bản sao riêng, không đụng cảnh Lab)
+Trình duyệt (màn Tay thật) -{">"} Studio :8765 /studio/real/* -{">"} cầu nối :8781 (venv LeRobot) -{">"} SO101Follower -{">"} động cơ | tính tư thế 3D bằng MuJoCo (bản sao riêng, không đụng cảnh Lab)
 </div>
 <p>
 Chỉ cần mở Studio (đứng ở{" "}
@@ -2782,24 +3114,18 @@ Dọn kết nối cũ
 </b>
 .
 </p>
-<div className="warn">
+<div className="note">
 <p>
 <b>
-Chưa kiểm chứng trên tay thật.
+Đã đo ngày 2026-12-11
 </b>
-{" "}Chiều và độ lệch sim → thật (
+{" "}
+(mục 7c, 9): chiều và độ lệch sim → thật lấy từ
+{" "}
 <code>
-config.REAL_JOINT_SIGN
+real_arm/my_follower/mapping.json
 </code>
-,{" "}
-<code>
-REAL_JOINT_OFFSET_DEG
-</code>
-) đang là mặc định, chưa đo. Đã thử bằng tay giả (
-<code>
---fake
-</code>
-) và test tự động; lần đầu trên tay thật: tốc độ 10-25%, vùng làm việc trống. Nếu bảng kế hoạch báo bị kẹp nhiều thì gần như chắc chắn chiều / độ lệch sai: đo lại trước khi chạy.
+. Lần đầu trên tay mới hoặc sau khi đổi bàn: tốc độ 10-25 %, vùng làm việc trống; nếu bảng kế hoạch báo bị kẹp nhiều thì bảng quy đổi chưa khớp, đo lại (mục 7c) trước khi chạy.
 </p>
 </div>
 <p>
@@ -3217,32 +3543,40 @@ Lần đầu với tay thật: đặt tốc độ 30 °/giây ở thẻ Tinh ch�
 </code>
 ), kéo từng khớp một đoạn nhỏ, thử Esc trước khi làm gì khác.
 </p>
-<div className="warn">
+<div className="note">
 <p>
 <b>
-Hình 3D và cột "Sim" chưa đúng chiều.
+Đổi đơn vị sim ↔ thật.
 </b>
-{" "}LeRobot tính độ từ giữa dải hiệu chuẩn, sim tính từ số 0 của MJCF. Đổi đơn vị nằm ở{" "}
+{" "}
+LeRobot tính độ từ giữa dải hiệu chuẩn, sim tính từ số 0 của MJCF. Đổi đơn vị nằm ở một chỗ (
 <code>
 sim_engine/real_units.py
 </code>
-{" "}với{" "}
+):
+{" "}
+<code>
+góc sim = dấu x góc thật + độ lệch
+</code>
+, bảng lưu ở
+{" "}
+<code>
+real_arm/{"<"}id{">"}/mapping.json
+</code>
+{" "}
+và chỉnh bằng thẻ Đối chiếu / Chạm bàn (mục 7c).
+{" "}
 <code>
 config.REAL_JOINT_SIGN
 </code>
-,{" "}
+{" "}
+và
+{" "}
 <code>
-config.REAL_JOINT_OFFSET_DEG
+REAL_JOINT_OFFSET_DEG
 </code>
-,{" "}
-<code>
-config.REAL_GRIPPER_*
-</code>
-; hiện là giá trị tạm. Cách đo: đặt tay ở 3-4 tư thế dễ nhận (gập nghỉ, duỗi ngang, khuỷu 90°), khớp nào quay ngược thì đổi dấu, lệch đều thì sửa độ lệch, ghi số và ngày vào{" "}
-<code>
-config.py
-</code>
-{" "}và mục 9.
+{" "}
+chỉ là giá trị khởi đầu khi chưa có file.
 </p>
 </div>
 <p>
@@ -3252,107 +3586,713 @@ Giai đoạn sau (chưa làm): gõ câu lệnh → policy (SmolVLA fine-tune tr�
 </code>
 {" "}nên policy chỉ cần gửi vào cùng cổng.
 </p>
-<h2 id="thu-tu">
-8. Thứ tự làm ngày mai
+<h2 id="cham-ban">
+7c. Khớp sim với tay thật: đánh dấu chạm bàn
 </h2>
 <p>
-Không cần tải gì thêm (mục 0).
+Mục tiêu: cùng một góc khớp thì sim và tay thật ở cùng tư thế (chiều cao mũi kẹp, hở / chạm giữa các thân). Công cụ nằm ở Studio →
+{" "}
+<b>
+Tay thật
+</b>
+{" "}
+→ thẻ
+{" "}
+<b>
+Chạm bàn
+</b>
+. Cần kết nối tay thật, bàn trống.
 </p>
 <ol className="steps">
 <li>
-Mở PowerShell, đứng ở{" "}
-<code>
-D:\vla
-</code>
-, bật môi trường +{" "}
-<code>
-$env:PYTHONUTF8 = "1"
-</code>
-{" "}(mục 1). Kiểm gói bằng lệnh 10 giây ở mục 0.
+<b>
+Đưa tay tới tư thế gợi ý
+</b>
+: nút "Điểm 1 · tầm 28 cm" và "Điểm 2 · tầm 34 cm" (cầu nối đi tới đó, kẹp khép), hoặc chỉnh từng khớp bằng nút ±0,5 … ±5°. Ẩn hai nút này khi không cần (nhớ lựa chọn trong trình duyệt).
 </li>
 <li>
-Nối nguồn đúng loại, nhìn đèn (mục 2). Cắm USB theo bảng 2b:{" "}
 <b>
-từng bo một
+Đánh dấu chạm bàn
 </b>
-, mỗi lần chạy{" "}
+: chỉnh tới khi mũi kẹp (khép) vừa chạm mặt bàn thật, bấm "Đánh dấu chạm bàn". Ghi góc, tải, độ cao sim vào
+{" "}
+<code>
+results/studio/touch_log.jsonl
+</code>
+. Sim coi là chạm bàn khi điểm cuối
+{" "}
+<code>
+ee_site
+</code>
+{" "}
+cao 6,5 mm (quét tiếp xúc), nên sai số một điểm = độ cao sim − 6,5 mm. Làm ở
+{" "}
+<b>
+ít nhất 3 tầm với khác nhau
+</b>
+{" "}
+(20-34 cm).
+</li>
+<li>
+<b>
+Chạm khớp 2 / tay trên
+</b>
+{" "}
+(tách cổ tay khỏi vai và khuỷu): ở tư thế mà tay thật đang kẹp chạm khớp 2 mà sim còn hở (ví dụ seed 2, hộp 4 cm, bước 4: sim hở 6,1 mm), bấm "Kẹp chạm khớp 2" (hoặc "Kẹp chạm tay trên"). Điểm này ràng buộc khe hở sim tới thân đó bằng 0. Ô "Khe đo" cho nhập khe hở thật nếu chưa chạm hẳn. Bấm nhầm thì "Xoá" từng dòng.
+</li>
+<li>
+<b>
+Xem kết quả
+</b>
+: từ 3 ràng buộc trở lên, khung kết quả hiện độ lệch đề nghị cho vai / khuỷu / cổ tay (Gauss-Newton, mỗi khớp tối đa ±10°) và sai số còn lại. Bấm "Áp dụng vào bảng quy đổi": bảng ghi vào
+{" "}
+<code>
+real_arm/{"<"}id{">"}/mapping.json
+</code>
+{" "}
+(có commit) và Studio đổi ngay.
+</li>
+<li>
+<b>
+Theo dõi bảng lịch sử
+</b>
+: mỗi bảng đã lưu được đánh giá lại trên
+{" "}
+<b>
+cùng tập điểm
+</b>
+, ghi RMS và sai số lớn nhất (mm); chỉ giữ 3 bản gần nhất. Bản nào sát nhất thì "Dùng lại". Nếu bảng mới tệ hơn bảng cũ, thường do một điểm đánh dấu sai.
+</li>
+<li>
+<b>
+Kiểm chéo
+</b>
+: thẻ Đối chiếu (bước chưa dùng để khớp) và nút
+{" "}
+<b>
+Vị trí nghỉ (Lab)
+</b>
+; tay thật phải ở gần tư thế nghỉ của sim.
+</li>
+</ol>
+<p>
+Kết quả hiện tại (2026-12-11,
+{" "}
+<code>
+real_arm/my_follower/mapping.json
+</code>
+):
+{" "}
+<code>
+offset_deg
+</code>
+{" "}
+= [0, +3,03, −9,11, −2,74, 0] (xoay đế, vai, khuỷu, cổ tay gập, xoay cổ tay), kẹp mở thật 58 % ↔ lệnh mở của sim. Sai số 4 điểm bàn + 2 điểm chạm khớp 2: RMS 0,97 mm, lớn nhất 1,5 mm (bảng mặc định lệch 2,6 / 10,9 / 17,3 mm). Dữ liệu đánh dấu gốc lưu ở
+{" "}
+<code>
+real_arm/my_follower/touch_log_2026-12-11.jsonl
+</code>
+.
+</p>
+<p>
+Giới hạn đã biết:
+</p>
+<ul>
+<li>
+Kẹp sim chạm giới hạn khớp ở khoảng 82 %, tay thật mở tiếp tới 100 %: chấp nhận, vì trên 82 % không dùng khi gắp.
+</li>
+<li>
+Tư thế nghỉ sim đặt khuỷu 85,1° (
+<code>
+config.HOME_QPOS_RAD
+</code>
+), vì cầu nối chặn khuỷu thật ở 94,2°; đặt cao hơn thì nút Vị trí nghỉ bị kẹp và lệch 3-4° so với sim.
+</li>
+<li>
+Chưa có mốc đo cho xoay đế, xoay cổ tay, đầu khép của kẹp và sai số theo phương ngang.
+</li>
+</ul>
+<h2 id="thu-tu">
+8. Thứ tự làm: lệnh từ đầu đến cuối
+</h2>
+<p>
+Lệnh chạy ở thư mục
+{" "}
+<code>
+VLA
+</code>
+{" "}
+(cha của
+{" "}
+<code>
+sim-engine
+</code>
+) trừ khi ghi khác. Hai môi trường:
+{" "}
+<b>
+venv LeRobot
+</b>
+{" "}
+{" "}
+<code>
+D:\vla\venv-lerobot
+</code>
+{" "}
+(động cơ, teleop, dataset, cầu nối) và
+{" "}
+<b>
+venv Studio
+</b>
+{" "}
+{" "}
+<code>
+C:\Users\Admin\.venvs\sim-engine
+</code>
+{" "}
+(Studio, công cụ cấu hình). Tay phải chạy
+{" "}
+<b>
+một chương trình một lúc
+</b>
+{" "}
+vì chung cổng COM: đóng teleop /
+{" "}
+<code>
+check_real_arms
+</code>
+{" "}
+trước khi mở cầu nối.
+</p>
+<div className="table-wrap">
+<table>
+<tbody>
+<tr>
+<th>
+#
+</th>
+<th>
+Giai đoạn
+</th>
+<th>
+Việc chính
+</th>
+<th>
+Môi trường
+</th>
+<th>
+Mục
+</th>
+</tr>
+<tr>
+<td>
+1
+</td>
+<td>
+Máy mới (một lần)
+</td>
+<td>
+<code>
+git pull
+</code>
+,
+{" "}
+<code>
+real_arm_config apply
+</code>
+,
+{" "}
+<code>
+status
+</code>
+</td>
+<td>
+Studio hoặc LeRobot
+</td>
+<td>
+3b
+</td>
+</tr>
+<tr>
+<td>
+2
+</td>
+<td>
+Mở môi trường
+</td>
+<td>
+Activate venv LeRobot +
+{" "}
+<code>
+PYTHONUTF8=1
+</code>
+</td>
+<td>
+LeRobot
+</td>
+<td>
+1
+</td>
+</tr>
+<tr>
+<td>
+3
+</td>
+<td>
+Cắm dây, tìm cổng
+</td>
+<td>
+Nguồn đúng loại, cắm từng tay,
+{" "}
 <code>
 lerobot-find-port
 </code>
-{" "}để biết COM nào là leader, COM nào là follower. Device Manager phải hiện{" "}
-<code>
-USB Serial Device
-</code>
-{" "}/{" "}
-<code>
-USB-SERIAL CH34x
-</code>
-; dấu vàng = thiếu driver.
-</li>
-<li>
+</td>
+<td>
+LeRobot
+</td>
+<td>
+2, 3.1
+</td>
+</tr>
+<tr>
+<td>
+4
+</td>
+<td>
+Kiểm từng tay
+</td>
+<td>
 <code>
 check_real_arms info
 </code>
-{" "}cho từng tay: đủ 6 động cơ, điện áp đúng, không cờ lỗi (mục 5).
-</li>
-<li>
+</td>
+<td>
+LeRobot
+</td>
+<td>
+5
+</td>
+</tr>
+<tr>
+<td>
+5
+</td>
+<td>
+Hiệu chuẩn (lần đầu hoặc đổi tay)
+</td>
+<td>
 <code>
 lerobot-calibrate
 </code>
-{" "}hai tay (mục 3), rồi{" "}
+{" "}
+x2,
+{" "}
 <code>
 check_real_arms ranges
 </code>
-.
-</li>
-<li>
+,
+{" "}
+<code>
+real_arm_config export
+</code>
+</td>
+<td>
+LeRobot
+</td>
+<td>
+3.3, 5
+</td>
+</tr>
+<tr>
+<td>
+6
+</td>
+<td>
+Teleop thử
+</td>
+<td>
 <code>
 lerobot-teleoperate
 </code>
-{" "}(mục 4); muốn nhìn số liệu thêm{" "}
+</td>
+<td>
+LeRobot
+</td>
+<td>
+4
+</td>
+</tr>
+<tr>
+<td>
+7
+</td>
+<td>
+Studio + cầu nối
+</td>
+<td>
 <code>
---display_data=true
+python -m sim_engine.studio
 </code>
-. Follower trễ:{" "}
+, Tay thật → Bật cầu nối → Kết nối
+</td>
+<td>
+Studio (cầu nối tự mở trong LeRobot)
+</td>
+<td>
+7b
+</td>
+</tr>
+<tr>
+<td>
+8
+</td>
+<td>
+Tinh chỉnh động cơ
+</td>
+<td>
+Thẻ Tinh chỉnh, thẻ Động cơ
+</td>
+<td>
+Studio
+</td>
+<td>
+7b
+</td>
+</tr>
+<tr>
+<td>
+9
+</td>
+<td>
+Khớp sim với tay thật
+</td>
+<td>
+Thẻ Chạm bàn → Áp dụng; thẻ Đối chiếu kiểm
+</td>
+<td>
+Studio
+</td>
+<td>
+7c
+</td>
+</tr>
+<tr>
+<td>
+10
+</td>
+<td>
+Chạy kịch bản sim → thật
+</td>
+<td>
+Thẻ Kịch bản (tốc độ 10-25 % lần đầu)
+</td>
+<td>
+Studio
+</td>
+<td>
+7b
+</td>
+</tr>
+<tr>
+<td>
+11
+</td>
+<td>
+Camera và dataset
+</td>
+<td>
 <code>
-check_real_arms probe
+lerobot-find-cameras
 </code>
-{" "}với{" "}
-<code>
---p 16
-</code>
-,{" "}
-<code>
-24
-</code>
-,{" "}
-<code>
-32
-</code>
-, ghi CSV.
-</li>
-<li>
-Đóng teleop. Chạy cầu nối + Studio (7b). Màn Tay thật: chọn cổng follower, thẻ Tinh chỉnh đặt 30 °/s, kết nối, thẻ Động cơ phải có số đủ 6 khớp. Kéo từng khớp, thử Esc, đo chiều từng khớp.
-</li>
-<li>
-Cắm hai camera theo 2b,{" "}
-<code>
-lerobot-find-cameras opencv
-</code>
-{" "}(ở{" "}
-<code>
-D:\vla
-</code>
-), xem ảnh để biết số. Thử{" "}
+,
+{" "}
 <code>
 lerobot-record
 </code>
-{" "}2-3 ván ngắn (mục 7).
-</li>
-<li>
-Ghi kết quả vào mục 9.
-</li>
-</ol>
+,
+{" "}
+<code>
+lerobot-replay
+</code>
+</td>
+<td>
+LeRobot
+</td>
+<td>
+4, 7
+</td>
+</tr>
+<tr>
+<td>
+12
+</td>
+<td>
+Lưu và chuyển máy
+</td>
+<td>
+<code>
+real_arm_config export
+</code>
+, commit, push
+</td>
+<td>
+Studio hoặc LeRobot
+</td>
+<td>
+3b
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>
+<b>
+1. Máy mới
+</b>
+{" "}
+(bỏ qua nếu là laptop này):
+</p>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config apply"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config status"}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+2. Mở môi trường
+</b>
+{" "}
+(mỗi lần mở PowerShell):
+</p>
+<Cmd>
+<pre>
+<code>
+{"D:\\vla\\venv-lerobot\\Scripts\\Activate.ps1"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"$env:PYTHONUTF8 = \"1\""}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+3. Tìm cổng
+</b>
+: nối nguồn đúng loại (follower 12 V, leader 5 V), nhìn đèn, cắm USB
+{" "}
+<b>
+từng bo một
+</b>
+:
+</p>
+<Cmd>
+<pre>
+<code>
+{"lerobot-find-port"}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+4. Kiểm từng tay
+</b>
+{" "}
+(đủ 6 động cơ, điện áp đúng, không cờ lỗi; không bật lực):
+</p>
+<Cmd>
+<pre>
+<code>
+{"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.check_real_arms info --port COM5"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.check_real_arms info --port COM6"}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+5. Hiệu chuẩn
+</b>
+{" "}
+(đã có file trong repo và
+{" "}
+<code>
+status
+</code>
+{" "}
+báo
+{" "}
+<code>
+khớp
+</code>
+{" "}
+thì bỏ qua):
+</p>
+<Cmd>
+<pre>
+<code>
+{"lerobot-calibrate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"lerobot-calibrate --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader"}
+</code>
+</pre>
+</Cmd>
+<Cmd>
+<pre>
+<code>
+{"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.check_real_arms ranges --leader-id my_leader --follower-id my_follower"}
+</code>
+</pre>
+</Cmd>
+<p>
+Sau đó mang file mới về repo:
+{" "}
+<code>
+python -m sim_engine.tools.real_arm_config export
+</code>
+, rồi commit
+{" "}
+<code>
+sim-engine/real_arm
+</code>
+.
+</p>
+<p>
+<b>
+6. Teleop thử
+</b>
+{" "}
+(đóng lệnh này, giải phóng cổng COM, trước khi sang bước 7). Follower trễ: thêm
+{" "}
+<code>
+--robot.position_p_coefficient=24
+</code>
+{" "}
+hoặc chạy
+{" "}
+<code>
+check_real_arms probe
+</code>
+{" "}
+(mục 5-6):
+</p>
+<Cmd>
+<pre>
+<code>
+{"lerobot-teleoperate --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader"}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+7. Studio và cầu nối
+</b>
+: mở Studio, vào
+{" "}
+<b>
+Tay thật
+</b>
+, bấm
+{" "}
+<b>
+Bật cầu nối (tay thật)
+</b>
+{" "}
+rồi
+{" "}
+<b>
+Kết nối tay thật
+</b>
+{" "}
+(id
+{" "}
+<code>
+my_follower
+</code>
+). Thẻ Động cơ phải có đủ 6 khớp. Lần đầu: thẻ Tinh chỉnh đặt tốc độ 30 °/s, kéo từng khớp một đoạn nhỏ, thử Esc.
+</p>
+<Cmd>
+<pre>
+<code>
+{"C:\\Users\\Admin\\.venvs\\sim-engine\\Scripts\\python.exe -m sim_engine.studio"}
+</code>
+</pre>
+</Cmd>
+<p>
+<b>
+8-10. Trong Studio
+</b>
+: tinh chỉnh P / D / gia tốc khi tắt lực (mục 7b) → đánh dấu chạm bàn và áp dụng (mục 7c) → phát một seed ở tốc độ thấp ở thẻ Kịch bản, xem số đo Lệch RMS / Trễ.
+</p>
+<p>
+<b>
+11. Camera và dataset
+</b>
+{" "}
+(cắm theo bảng 2b, chạy ở
+{" "}
+<code>
+D:\vla
+</code>
+, đóng Studio / cầu nối trước vì chung cổng COM):
+</p>
+<Cmd>
+<pre>
+<code>
+{"lerobot-find-cameras opencv"}
+</code>
+</pre>
+</Cmd>
+<p>
+Rồi
+{" "}
+<code>
+lerobot-record
+</code>
+{" "}
+2-3 ván ngắn (mục 7) và
+{" "}
+<code>
+lerobot-replay
+</code>
+{" "}
+một ván để kiểm.
+</p>
+<p>
+<b>
+12. Lưu
+</b>
+: ghi kết quả vào mục 9, rồi:
+</p>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config export"}
+</code>
+</pre>
+</Cmd>
 <h2 id="nhat-ky">
 9. Nhật ký đo trên tay thật
 </h2>
@@ -3361,7 +4301,14 @@ Ghi vào bản md (
 <code>
 docs/so_tay_lerobot_tay_that.md
 </code>
-{" "}mục 9); bản HTML này sẽ được dựng lại từ đó.
+{" "}
+mục 9), rồi cập nhật trang TSX
+{" "}
+<code>
+reports/soTay.tsx
+</code>
+{" "}
+cùng lượt.
 </p>
 <div className="table-wrap">
 <table>
@@ -3379,12 +4326,124 @@ Kết quả
 </tr>
 <tr>
 <td>
-—
+2026-12-11
 </td>
 <td>
-chưa đo
+Đọc thanh ghi follower (
+<code>
+check_real_arms info
+</code>
+)
 </td>
 <td>
+P/I/D 16/0/32,
+{" "}
+<code>
+Goal_Velocity
+</code>
+{" "}
+0 (đã ghi), dead zone 1, Protection_Current 310 (kẹp 250), Overload_Torque 80 (kẹp 25), 12,2-12,4 V, 35-38 °C
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Bước nhảy 10° quanh vị trí nghỉ,
+{" "}
+<code>
+max_step
+</code>
+{" "}
+2°/nhịp
+</td>
+<td>
+Sai số tĩnh dưới 0,7° ở xoay đế, vai, cổ tay, xoay cổ tay, kẹp (+15); thời gian lên 90 % khoảng 0,3-0,5 s; không khớp nào vượt đích
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Bước nhảy khuỷu −5 / −10 / −20°
+</td>
+<td>
+Sai số tĩnh +2,7 / +3,1 / +2,8° (đứng yên, tải 14-15 %) khi mở ra ngược trọng lực, +0,26° khi gập; về nghỉ cũng dừng cách +3°. Nghi P=16 thấp so với tải trọng lực cộng vùng chết; chưa chỉnh, thử P khuỷu 24-32 (ghi thanh ghi cần tắt lực)
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Chạm bàn 4 điểm, tầm 20-34 cm
+</td>
+<td>
+Bảng mặc định cho sim cao hơn thật 2,6 / 10,9 / 17,3 mm; bảng khớp 4 điểm có
+{" "}
+<code>
+offset_deg
+</code>
+{" "}
+[0, 3,94, −7,92, −7,12, 0], sai số còn dưới 0,5 mm
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Thêm 2 điểm "Kẹp chạm khớp 2" (seed 2, hộp 4 cm, bước 4)
+</td>
+<td>
+Bảng 5 ràng buộc (đang dùng)
+{" "}
+<code>
+offset_deg
+</code>
+{" "}
+[0, 3,03, −9,11, −2,74, 0]: RMS 0,97 mm, lớn nhất 1,5 mm. Bảng 4 điểm để hở 5,9 mm ở điểm này
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Kẹp
+</td>
+<td>
+Lệnh mở sim 1,2 rad khớp thật 58 %; trên 82 % sim chạm giới hạn khớp còn thật mở tiếp (chấp nhận)
+</td>
+</tr>
+<tr>
+<td>
+2026-12-11
+</td>
+<td>
+Tư thế nghỉ
+</td>
+<td>
+Thật −91,6 / 89,3 / 51,5° so với sim −91,7 / 88,8 / 51,6°. Cầu nối kẹp khuỷu thật ở 94,2°; hạ khuỷu nghỉ của sim xuống 85,1° cho khớp
+</td>
+</tr>
+<tr>
+<td>
+Chưa đo
+</td>
+<td>
+Xoay đế, xoay cổ tay, đầu khép của kẹp, sai số theo phương ngang;
+{" "}
+<code>
+Goal_Velocity
+</code>
+{" "}
+có mất sau khi tắt nguồn tay không; P khuỷu 24-32
+</td>
+<td>
+
 </td>
 </tr>
 </tbody>
