@@ -1190,15 +1190,6 @@ html[data-mantine-color-scheme="light"] .xy-view {
 .doc-svg-loading {
   min-height: 200px;
 }
-/* Báo cáo HTML (docs/html) nhúng trong màn Hướng dẫn: chiếm hết phần còn lại của màn, tự cuộn bên trong */
-/* Báo cáo TSX dùng hết bề ngang của màn (không bó ở 1200 / 1600 px) */
-.docs-screen-report {
-  max-width: none;
-}
-.docs-screen-report > .screen-toolbar {
-  padding-inline: 0;
-  margin-bottom: 12px;
-}
 /* Tooltip của G6 tự đặt font Roboto và màu riêng: theo font / màu của Studio */
 .doc-graph .tooltip {
   font-family: var(--mantine-font-family) !important;
@@ -1208,3 +1199,12 @@ html[data-mantine-color-scheme="light"] .xy-view {
   box-shadow: 0 6px 18px rgb(0 0 0 / 18%) !important;
   border-radius: 8px !important;
 }
+
+/* Ghi chú trong tài liệu: khung viền đều, không vạch trái */
+.doc-note {
+  border: 1px solid var(--c-line);
+  border-left-width: 1px;
+  border-radius: 8px;
+  background: var(--c-info-soft);
+}
+.doc-note::before { display: none; }
