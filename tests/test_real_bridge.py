@@ -149,8 +149,10 @@ def test_tuning_validation_and_saved_file(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         real_bridge.tuning_path("../x")                    # id thành đường dẫn: chặn
     monkeypatch.setattr(real_bridge, "TUNING_DIR", tmp_path)
+    monkeypatch.setattr(real_bridge, "LEGACY_TUNING_DIR", tmp_path / "cu")
     assert real_bridge.load_tuning("my_follower") == {}
-    (tmp_path / "my_follower.json").write_text('{"max_step": 1.0, "motors": {"elbow_flex": {"D_Coefficient": 40}}}')
+    (tmp_path / "my_follower").mkdir()
+    (tmp_path / "my_follower" / "tuning.json").write_text('{"max_step": 1.0, "motors": {"elbow_flex": {"D_Coefficient": 40}}}')
     assert real_bridge.load_tuning("my_follower") == {"max_step": 1.0, "motors": {"elbow_flex": {"D_Coefficient": 40}}}
 
 
@@ -436,3 +438,111 @@ def test_state_does_not_wait_for_a_busy_control_loop():
         server.shutdown()
         bridge.close()
         server.server_close()
+
+
+def test_touch_mark_log_and_fit(bridge_url, monkeypatch, tmp_path):
+    """Đánh dấu chạm bàn: ghi log kèm độ cao sim; gợi ý độ lệch làm độ cao còn lại gần 0."""
+    from sim_engine.studio.server import Lab
+
+    monkeypatch.setattr(api.config, "REAL_BRIDGE_URL", bridge_url)
+    monkeypatch.setattr(api, "TOUCH_FILE", tmp_path / "touch_log.jsonl")
+    lab = Lab()
+    with pytest.raises(ValueError, match="Chưa kết nối"):
+        api.touch_mark(lab)
+    _connect(bridge_url)
+    poses = {"poses": []}
+    # đưa tay tới vài tư thế khác nhau rồi đánh dấu
+    base = get_state(bridge_url)["joints"]
+    for dl, de in ((0, 0), (15, -10), (30, -25)):
+        post(bridge_url, "/target", {"joints": dict(base, shoulder_lift=base["shoulder_lift"] + dl, elbow_flex=base["elbow_flex"] + de)})
+        wait_until(bridge_url, lambda s: abs(s["joints"]["shoulder_lift"] - (base["shoulder_lift"] + dl)) < 0.6)
+        entry = api.touch_mark(lab, "thử")
+        assert "ee_h_mm" in entry and entry["note"] == "thử" and entry["joints"]["shoulder_lift"] == pytest.approx(base["shoulder_lift"] + dl, abs=0.7)
+    data = api.touches(lab)
+    assert len(data["touches"]) == 3 and data["fit"]["n"] == 3
+    fit = data["fit"]
+    assert max(abs(x) for x in fit["resid_mm"]) <= max(abs(t["err_mm"]) for t in data["touches"]) + 1e-6   # gợi ý không làm tệ hơn
+    from sim_engine import real_units
+    saved = real_units.get_mapping()
+    try:                                                   # áp gợi ý rồi tính lại theo bảng mới: độ cao thật sự giảm (xấp xỉ tuyến tính nên dung sai vài mm)
+        before = sum(abs(x["err_mm"]) for x in data["touches"])
+        real_units.set_mapping({"offset_deg": fit["offset_deg"]}, save=False)
+        after = api.touches(lab)
+        assert sum(abs(x["err_mm"]) for x in after["touches"]) < before + 5.0
+    finally:
+        real_units.set_mapping(saved, save=False)
+    assert api.touch_clear()["touches"] == []
+
+
+def test_real_arm_config_status_export_apply(tmp_path, monkeypatch):
+    """real_arm_config: export chép hiệu chuẩn máy -> repo, apply chép repo -> máy (lưu bản cũ), status báo khớp / khác."""
+    from sim_engine import paths
+    from sim_engine.tools import real_arm_config as rac
+
+    monkeypatch.setattr(paths, "REAL_ARM", tmp_path / "repo")
+    monkeypatch.setenv("HF_LEROBOT_HOME", str(tmp_path / "hf"))
+    robot = tmp_path / "hf" / "calibration" / "robots" / "so_follower" / "arm1.json"
+    robot.parent.mkdir(parents=True)
+    robot.write_text('{"shoulder_pan": {"id": 1, "range_min": 10}}')
+    st = {r["name"]: r["state"] for r in rac.status("arm1", "ld")}
+    assert "export" in st["calibration.json"] and "mặc định" in st["mapping.json"]
+    assert "đã chép" in rac.sync("export", "arm1", "ld", dry=False)[0]
+    assert {r["name"]: r["state"] for r in rac.status("arm1", "ld")}["calibration.json"] == "khớp"
+    robot.write_text('{"shoulder_pan": {"id": 1, "range_min": 99}}')          # máy khác hiệu chuẩn khác
+    assert {r["name"]: r["state"] for r in rac.status("arm1", "ld")}["calibration.json"] == "KHÁC NHAU"
+    assert "SẼ chép" in rac.sync("apply", "arm1", "ld", dry=True)[0] and "99" in robot.read_text()
+    assert "đã chép, bản cũ lưu" in rac.sync("apply", "arm1", "ld", dry=False)[0]
+    assert "10" in robot.read_text() and list(robot.parent.glob("arm1.json.bak-*"))
+
+
+def test_touch_link_contact_adds_constraint(bridge_url, monkeypatch, tmp_path):
+    """Đánh dấu kẹp chạm thân khớp 2: sai số = khe hở sim; fit kéo khe về gần 0 mà không bỏ điểm chạm bàn."""
+    from sim_engine.studio.server import Lab
+
+    monkeypatch.setattr(api.config, "REAL_BRIDGE_URL", bridge_url)
+    monkeypatch.setattr(api, "TOUCH_FILE", tmp_path / "touch_log.jsonl")
+    lab = Lab()
+    _connect(bridge_url)
+    with pytest.raises(ValueError):
+        api.touch_mark(lab, "", "link", "base")                       # thân không hợp lệ
+    base = get_state(bridge_url)["joints"]
+    # tư thế gấp gọn đầu ván (bước 4 của seed 2): vai -91.7, khuỷu 67, cổ tay 78.9 (sim); tay giả ở mapping mặc định nên đặt thẳng
+    post(bridge_url, "/target", {"joints": dict(base, shoulder_lift=-91.7, elbow_flex=67.0, wrist_flex=78.9)})
+    wait_until(bridge_url, lambda s: abs(s["joints"]["wrist_flex"] - 78.9) < 0.6 and abs(s["joints"]["elbow_flex"] - 67.0) < 0.6, timeout=8.0)
+    api.touch_mark(lab, "bước 4", "link", "shoulder")
+    data = api.touches(lab)
+    link = [t for t in data["touches"] if t["kind"] == "link"][0]
+    assert 3.0 < link["err_mm"] < 9.0                                   # sim còn hở ~6 mm tới thân khớp 2
+    fit = data["fit"]
+    assert fit["kinds"] == ["link"]
+    assert abs(fit["resid_mm"][0]) < 1.0                                # một ràng buộc, ba ẩn: kéo khe hở về ~0
+
+
+def test_touch_gap_history_and_delete(bridge_url, monkeypatch, tmp_path):
+    """Khe thực đo trừ vào sai số; lịch sử bảng cho RMS trên cùng tập điểm; xoá điểm theo số dòng."""
+    from sim_engine import real_units
+    from sim_engine.studio.server import Lab
+
+    monkeypatch.setattr(api.config, "REAL_BRIDGE_URL", bridge_url)
+    monkeypatch.setattr(api, "TOUCH_FILE", tmp_path / "touch_log.jsonl")
+    monkeypatch.setattr(real_units, "MAP_FILE", tmp_path / "mapping.json")
+    saved = real_units.get_mapping()
+    lab = Lab()
+    _connect(bridge_url)
+    try:
+        api.touch_mark(lab, "chạm", "table")
+        api.touch_mark(lab, "cách 5 mm", "table", None, 5.0)
+        with pytest.raises(ValueError):
+            api.touch_mark(lab, "", "table", None, 500)
+        rows = api.touches(lab)["touches"]
+        assert rows[1]["gap_mm"] == 5.0 and rows[1]["err_mm"] == pytest.approx(rows[0]["err_mm"] - 5.0, abs=0.2)   # cùng tư thế, đo khe 5 mm
+        real_units.set_mapping({"offset_deg": [0, 0, 0, 0, 0]})
+        real_units.set_mapping({"offset_deg": [0, 5, 0, 0, 0]})
+        real_units.set_mapping({"offset_deg": [0, 5, 0, 0, 0]})            # trùng bản liền trước: không ghi thêm
+        hist = api.touch_history(lab)["history"]
+        assert len(hist) == 2 and all(h["n"] == 2 and h["rms_mm"] is not None for h in hist)
+        assert hist[0]["rms_mm"] != hist[1]["rms_mm"]
+        assert api.touch_delete([rows[0]["idx"]]) == {"deleted": 1}
+        assert len(api.touches(lab)["touches"]) == 1
+    finally:
+        real_units.set_mapping(saved, save=False)

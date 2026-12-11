@@ -7,6 +7,8 @@ Chiều / độ lệch từng khớp CHƯA ĐO trên tay thật (xem comment ở
 
 import json
 import math
+import time
+from pathlib import Path
 
 from . import config, paths
 
@@ -14,11 +16,14 @@ ARM_JOINTS = tuple(config.JOINT_NAMES[:5])   # shoulder_pan, shoulder_lift, elbo
 GRIPPER = config.JOINT_NAMES[5]
 
 
-def real_to_sim(real: dict) -> tuple[list[float], float]:
-    """{tên: độ / 0-100} của tay thật -> (5 góc khớp sim, radian; góc kẹp sim, radian)."""
+def real_to_sim(real: dict, mapping: dict | None = None) -> tuple[list[float], float]:
+    """{tên: độ / 0-100} của tay thật -> (5 góc khớp sim, radian; góc kẹp sim, radian).
+
+    `mapping` (dạng get_mapping) tuỳ chọn: tính theo một bảng khác (xem lịch sử) thay vì bảng đang dùng."""
+    mp = mapping or get_mapping()
     arm = [s * math.radians(float(real[name])) + math.radians(off)
-           for name, s, off in zip(ARM_JOINTS, config.REAL_JOINT_SIGN, config.REAL_JOINT_OFFSET_DEG)]
-    frac = (float(real[GRIPPER]) - config.REAL_GRIPPER_CLOSED) / (config.REAL_GRIPPER_OPEN - config.REAL_GRIPPER_CLOSED)
+           for name, s, off in zip(ARM_JOINTS, mp["sign"], mp["offset_deg"])]
+    frac = (float(real[GRIPPER]) - mp["gripper_closed"]) / (mp["gripper_open"] - mp["gripper_closed"])
     frac = min(1.0, max(0.0, frac))
     grip = config.GRIPPER_CLOSED_RAD + frac * (config.GRIPPER_OPEN_RAD - config.GRIPPER_CLOSED_RAD)
     return arm, grip
@@ -34,8 +39,9 @@ def sim_to_real(arm_rad, grip_rad: float) -> dict:
     return out
 
 
-# --- Bảng đối chiếu sim <-> thật do người dùng đo, lưu ở results/studio/real_map.json (ghi đè config.REAL_* khi Studio chạy) ---
-MAP_FILE = paths.STUDIO_DATA / "real_map.json"
+# --- Bảng đối chiếu sim <-> thật do người dùng đo, lưu ở real_arm/<id>/mapping.json (có commit, dùng chung mọi máy; ghi đè config.REAL_* khi Studio chạy) ---
+MAP_FILE = paths.REAL_ARM / config.REAL_ARM_ID / "mapping.json"
+LEGACY_MAP_FILE = paths.STUDIO_DATA / "real_map.json"      # chỗ cũ (không commit): còn thì đọc một lần khi chưa có file mới
 
 
 def get_mapping() -> dict:
@@ -70,12 +76,41 @@ def set_mapping(body: dict, save: bool = True) -> dict:
     if save:
         MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
         MAP_FILE.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+        record_history(cur)
     return cur
+
+
+def history_file() -> Path:
+    return MAP_FILE.with_name("mapping_history.jsonl")
+
+
+def record_history(mapping: dict) -> None:
+    """Ghi mỗi bảng đã lưu (khác bản liền trước) vào mapping_history.jsonl để xem độ lệch có giảm dần qua từng lần chỉnh không."""
+    rows = read_history()
+    if rows and rows[-1]["mapping"] == mapping:
+        return
+    with history_file().open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "mapping": mapping}, ensure_ascii=False) + "\n")
+
+
+def read_history() -> list[dict]:
+    rows = []
+    try:
+        for line in history_file().read_text(encoding="utf-8").splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return rows
 
 
 def load_mapping() -> None:
     """Nạp bảng đã lưu (nếu có và hợp lệ) khi Studio khởi động."""
-    try:
-        set_mapping(json.loads(MAP_FILE.read_text(encoding="utf-8")), save=False)
-    except (OSError, ValueError, TypeError):
-        pass
+    for path in (MAP_FILE, LEGACY_MAP_FILE):
+        try:
+            set_mapping(json.loads(path.read_text(encoding="utf-8")), save=False)
+            return
+        except (OSError, ValueError, TypeError):
+            continue

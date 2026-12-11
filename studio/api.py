@@ -44,10 +44,9 @@ HIDDEN_DOCS = {"upstream_README", "chuan_bi_tay_that"}   # chuan_bi_tay_that: gh
 
 
 def docs_list():
-    """Tài liệu trong docs/: tên file (không đuôi), tiêu đề (dòng "# ..." đầu tiên) và loại.
+    """Tài liệu trong docs/: tên file (không đuôi) và tiêu đề (dòng "# ..." đầu tiên). Bỏ qua HIDDEN_DOCS.
 
-    kind = "html": có bản đọc cho người ở docs/html/<tên>.html (báo cáo, sổ tay); Studio hiện bản HTML, file .md là bản gốc cho agent.
-    kind = "md": hướng dẫn Markdown dựng thẳng trong Studio. Bỏ qua HIDDEN_DOCS.
+    Báo cáo / sổ tay có trang TSX viết tay ở web/joint-lab/src/reports (khoá theo tên file); giao diện tự chọn trang đó, còn .md là bản gốc cho agent.
     """
     out = []
     for path in sorted(paths.DOCS.glob("*.md")):
@@ -55,13 +54,12 @@ def docs_list():
             continue
         text = path.read_text(encoding="utf-8")
         title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
-        kind = "html" if (paths.DOCS / "html" / f"{path.stem}.html").is_file() else "md"
-        out.append({"name": path.stem, "title": title, "kind": kind})
+        out.append({"name": path.stem, "title": title})
     return out
 
 
 def handle_docs(handler, path):
-    """GET /studio/docs (danh sách), /studio/docs/<tên>.md, /studio/docs/image/<file>, /studio/docs/html/<file> (báo cáo HTML + css/js)."""
+    """GET /studio/docs (danh sách), /studio/docs/<tên>.md, /studio/docs/image/<file>."""
     if path == "/studio/docs":
         handler._send(json.dumps({"docs": docs_list()}, ensure_ascii=False))
         return
@@ -69,7 +67,7 @@ def handle_docs(handler, path):
     if re.fullmatch(r"[A-Za-z0-9_-]+\.md", name) and name[:-3] not in HIDDEN_DOCS and (paths.DOCS / name).is_file():
         handler._send((paths.DOCS / name).read_text(encoding="utf-8"), "text/markdown")
         return
-    for folder in ("image", "html"):
+    for folder in ("image",):
         if name.startswith(folder + "/"):
             root = (paths.DOCS / folder).resolve()
             file = (root / name[len(folder) + 1:]).resolve()
@@ -369,8 +367,238 @@ def real_fk(lab, joints):
         mujoco.mj_kinematics(m, d)
         pose = {lab.bname(b): {"p": d.xpos[b].round(5).tolist(), "R": d.xmat[b].round(5).tolist()} for b in lab.all_ids}
         ee = d.site_xpos[lab.site].round(5).tolist()
-    return {"pose": pose, "ee": ee, "sim_deg": [round(math.degrees(a), 2) for a in arm], "sim_grip_rad": round(grip, 4)}
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_top")
+        table_z = float(lab.d.geom_xpos[gid][2] + m.geom_size[gid][2]) if gid >= 0 else 0.0
+    return {"pose": pose, "ee": ee, "ee_h_mm": round((ee[2] - table_z) * 1000, 1),
+            "sim_deg": [round(math.degrees(a), 2) for a in arm], "sim_grip_rad": round(grip, 4)}
 
+
+# --- Đánh dấu chạm bàn: người dùng đưa mũi kẹp tới sát mặt bàn trên tay thật, bấm đánh dấu; độ cao sim tại góc đó chính là sai số ---
+TOUCH_FILE = paths.STUDIO_DATA / "touch_log.jsonl"
+TOUCH_FIT_JOINTS = (1, 2, 3)      # shoulder_lift, elbow_flex, wrist_flex: ba khớp quyết định độ cao mũi kẹp
+TOUCH_MAX_DELTA_DEG = 10.0
+TOUCH_CONTACT_MM = 6.5       # độ cao ee_site khi mũi kẹp khép vừa chạm bàn (quét tiếp xúc trong sim, chúc 45°: 6-7 mm)
+TOUCH_LINKS = {"shoulder": "khớp 2 (thân vai)", "upper_arm": "tay trên"}   # thân mà kẹp có thể chạm: tên body trong MJCF
+TOUCH_HAND_BODIES = ("gripper", "moving_jaw_so101_v1")
+TOUCH_PITCH_DEG = 45.0       # vai + khuỷu + cổ tay khi gắp (đo trên ván Lab: 34-50°)
+
+
+def _body_geoms(m, names):
+    """Các geom có va chạm của những body tên `names`."""
+    ids = {mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, n) for n in names}
+    return [g for g in range(m.ngeom) if m.geom_bodyid[g] in ids and (m.geom_contype[g] or m.geom_conaffinity[g])]
+
+
+def link_clearance_mm(m, d, hand, other):
+    """Khe nhỏ nhất (mm) giữa cụm kẹp và một thân khác ở tư thế đã tính động học trong `d`; âm nếu xuyên nhau."""
+    import numpy as np
+    ft = np.zeros(6)
+    return min(mujoco.mj_geomDistance(m, d, a, b, 0.3, ft) for a in hand for b in other) * 1000
+
+
+def touch_mark(lab, note="", kind="table", target=None, gap_mm=0.0):
+    """POST /studio/real/touch: ghi góc tay thật + tải từng khớp + độ cao mũi kẹp theo sim (mm) vào touch_log.jsonl.
+
+    kind="table": mũi kẹp vừa chạm bàn (sim chạm khi ee_site cao ~6,5 mm).
+    kind="link": cụm kẹp vừa chạm thân `target` (khớp 2 / tay trên): ở sim khe giữa chúng phải bằng 0.
+    gap_mm: khe (hoặc độ cao mũi kẹp trên bàn) thực đo bằng thước khi chưa chạm hẳn; 0 = chạm. Sim phải ra đúng số này.
+    """
+    gap_mm = float(gap_mm or 0.0)
+    if not -5 <= gap_mm <= 100:
+        raise ValueError("Khe thực đo phải trong -5..100 mm")
+    if kind not in ("table", "link") or (kind == "link" and target not in TOUCH_LINKS):
+        raise ValueError("Loại đánh dấu không hợp lệ")
+    state = bridge_call("/state", timeout=1.0)
+    if not state.get("connected") or not state.get("joints"):
+        raise ValueError("Chưa kết nối tay thật")
+    fk = real_fk(lab, state["joints"])
+    entry = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind, "target": target, "gap_mm": gap_mm, "note": str(note)[:200],
+             "joints": {k: round(float(v), 2) for k, v in state["joints"].items()},
+             "load": {k: v.get("load") for k, v in (state.get("telemetry") or {}).items()},
+             "sim_deg": fk["sim_deg"], "ee_h_mm": fk["ee_h_mm"], "mapping": real_units.get_mapping()}
+    TOUCH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with TOUCH_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def touch_fit(lab, touches):
+    """Từ các điểm chạm bàn, tính độ lệch (độ) cần cộng vào offset_deg của lift / elbow / wrist_flex để độ cao sim về 0. Bình phương tối thiểu có ridge, kẹp ±10°."""
+    import numpy as np
+    rows = [t for t in touches if t.get("sim_deg")]
+    if not rows:
+        return None
+    with lab.lock:
+        m = lab.m
+        d = mujoco.MjData(m)
+        d.qpos[:] = lab.d.qpos
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_top")
+        table_z = float(lab.d.geom_xpos[gid][2] + m.geom_size[gid][2]) if gid >= 0 else 0.0
+
+        hand = _body_geoms(m, TOUCH_HAND_BODIES)
+        links = {name: _body_geoms(m, [name]) for name in TOUCH_LINKS}
+
+        def residual(row, deg):
+            """Sai số (mm) của một điểm ở góc sim `deg`: bàn = độ cao ee_site trừ mức chạm; thân = khe hở tới thân đó."""
+            d.qpos[lab.qadr] = [math.radians(a) for a in deg]
+            d.qpos[lab.fl] = row.get("grip_rad", config.GRIPPER_CLOSED_RAD)
+            mujoco.mj_kinematics(m, d)
+            if row.get("kind", "table") == "link":
+                return link_clearance_mm(m, d, hand, links[row["target"]]) - float(row.get("gap_mm") or 0.0)
+            return (float(d.site_xpos[lab.site][2]) - table_z) * 1000 - TOUCH_CONTACT_MM - float(row.get("gap_mm") or 0.0)
+
+        delta = np.zeros(len(TOUCH_FIT_JOINTS))
+
+        def errors(delta):
+            """Sai số độ cao (mm) từng điểm và Jacobian theo ba khớp, khi cộng `delta` (độ) vào góc sim."""
+            J, h = [], []
+            for t in rows:
+                deg = list(t["sim_deg"])
+                for k, j in enumerate(TOUCH_FIT_JOINTS):
+                    deg[j] += float(delta[k])
+                h0 = residual(t, deg)
+                row = []
+                for j in TOUCH_FIT_JOINTS:
+                    bumped = list(deg); bumped[j] += 0.5
+                    row.append((residual(t, bumped) - h0) / 0.5)
+                h.append(h0)
+                J.append(row)
+            return np.array(J), np.array(h)
+
+        J, h = errors(delta)
+        h_start = h.copy()
+        for _ in range(8):       # Gauss-Newton có ridge, mỗi vòng tính lại Jacobian; dừng khi không còn cải thiện
+            step = -np.linalg.solve(J.T @ J + 0.5 * np.eye(len(TOUCH_FIT_JOINTS)), J.T @ h)
+            trial = np.clip(delta + step, -TOUCH_MAX_DELTA_DEG, TOUCH_MAX_DELTA_DEG)
+            J2, h2 = errors(trial)
+            if np.sum(h2 ** 2) >= np.sum(h ** 2) - 1e-6:
+                break
+            delta, J, h = trial, J2, h2
+    cur = real_units.get_mapping()["offset_deg"]
+    suggest = list(cur)
+    for k, j in enumerate(TOUCH_FIT_JOINTS):
+        suggest[j] = round(cur[j] + float(delta[k]), 2)
+    return {"n": len(rows), "mean_err_mm": round(float(h_start.mean()), 1), "std_err_mm": round(float(h_start.std()), 1),
+            "delta_deg": [round(float(x), 2) for x in delta], "offset_deg": suggest,
+            "resid_mm": [round(float(x), 1) for x in h],
+            "kinds": [r.get("kind", "table") for r in rows],
+            "note": "Ít điểm hoặc cùng tầm với thì nghiệm chưa chắc: cần 3+ điểm ở các tầm với khác nhau."}
+
+
+def read_touch_rows(limit=200):
+    """Các điểm trong touch_log.jsonl, mỗi điểm có `idx` = số dòng (0, 1, ...) trong file để xoá."""
+    rows = []
+    try:
+        lines = TOUCH_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return rows
+    for i, line in enumerate(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        row["idx"] = i
+        rows.append(row)
+    return rows[-limit:]
+
+
+def evaluate_touches(lab, rows, mapping=None):
+    """Gắn vào mỗi điểm: góc sim, độ cao mũi kẹp, sai số (mm) khi quy đổi bằng `mapping` (None = bảng hiện tại)."""
+    for row in rows:
+        arm, grip = real_units.real_to_sim(row["joints"], mapping)
+        row["sim_deg"] = [round(math.degrees(a), 2) for a in arm]
+        row["grip_rad"] = grip
+        row["ee_h_mm"] = ee_heights(lab, [{"sim_deg": row["sim_deg"], "sim_grip_rad": grip}])[0]
+        row.setdefault("kind", "table")
+        gap = float(row.get("gap_mm") or 0.0)
+        if row["kind"] == "link":       # khe hở sim tới thân đã chạm: dương = sim còn hở dù tay thật đã chạm
+            with lab.lock:
+                m = lab.m
+                d = mujoco.MjData(m)
+                d.qpos[:] = lab.d.qpos
+                d.qpos[lab.qadr] = [math.radians(a) for a in row["sim_deg"]]
+                d.qpos[lab.fl] = grip
+                mujoco.mj_kinematics(m, d)
+                row["err_mm"] = round(link_clearance_mm(m, d, _body_geoms(m, TOUCH_HAND_BODIES), _body_geoms(m, [row["target"]])) - gap, 1)
+        else:
+            row["err_mm"] = round(row["ee_h_mm"] - TOUCH_CONTACT_MM - gap, 1)      # dương: sim cho mũi kẹp còn cao hơn mức đo dù tay thật đã chạm
+    return rows
+
+
+def touches(lab, limit=200):
+    """GET /studio/real/touches: các điểm đã đánh dấu (cũ trước) tính lại theo bảng HIỆN TẠI + gợi ý chỉnh độ lệch (file log giữ giá trị lúc đánh dấu)."""
+    rows = evaluate_touches(lab, read_touch_rows(limit))
+    return {"touches": rows, "fit": touch_fit(lab, rows)}
+
+
+def touch_history(lab):
+    """GET /studio/real/touch-history: với MỖI bảng đã lưu (mapping_history.jsonl), sai số của cùng tập điểm đang có: RMS và lớn nhất (mm).
+
+    Cùng tập điểm cho mọi bảng nên so được: bảng sau tốt hơn thì RMS thấp hơn."""
+    base = read_touch_rows(200)
+    out = []
+    for snap in real_units.read_history():
+        rows = evaluate_touches(lab, [dict(r) for r in base], snap["mapping"])
+        errs = [r["err_mm"] for r in rows]
+        out.append({"ts": snap["ts"], "mapping": snap["mapping"], "n": len(errs),
+                    "rms_mm": round(math.sqrt(sum(e * e for e in errs) / len(errs)), 1) if errs else None,
+                    "max_mm": round(max((abs(e) for e in errs), default=0.0), 1)})
+    return {"history": out}
+
+
+def touch_delete(indexes):
+    """POST /studio/real/touch-delete: xoá các điểm theo số dòng (idx) trong touch_log.jsonl."""
+    drop = {int(i) for i in indexes}
+    try:
+        lines = TOUCH_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {"deleted": 0}
+    keep = [ln for i, ln in enumerate(lines) if i not in drop]
+    TOUCH_FILE.write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
+    return {"deleted": len(lines) - len(keep)}
+
+
+def touch_clear():
+    TOUCH_FILE.unlink(missing_ok=True)
+    return {"touches": [], "fit": None}
+
+
+def touch_poses(store, lab, reaches=(0.28, 0.34), height_mm=15.0):
+    """GET /studio/real/touch-poses: hai tư thế gợi ý (điểm 1, 2) để chạm bàn ở tầm với 28 và 34 cm (pan 0, kẹp khép, mũi kẹp hướng xuống, cách bàn ~15 mm theo sim, tức ~8 mm trên mức chạm).
+
+    Quét lưới ba khớp vai / khuỷu / cổ tay bằng động học thuận. Ba khớp song song nên góc chúc mũi kẹp = vai + khuỷu + cổ tay; lấy bằng góc lúc gắp của thầy
+    (~45°, seed Lab: 34-50°). Chọn tổ hợp gần chiều cao, tầm với và góc chúc mong muốn.
+    """
+    import numpy as np
+    with lab.lock:
+        m = lab.m
+        d = mujoco.MjData(m)
+        d.qpos[:] = lab.d.qpos
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_top")
+        table_z = float(lab.d.geom_xpos[gid][2] + m.geom_size[gid][2]) if gid >= 0 else 0.0
+        d.qpos[lab.fl] = config.GRIPPER_CLOSED_RAD
+        grid = []
+        for lift in range(-70, 51, 4):
+            for elbow in range(-90, 91, 4):
+                for wrist in range(-60, 96, 5):
+                    d.qpos[lab.qadr] = [math.radians(a) for a in (0.0, lift, elbow, wrist, 0.0)]
+                    mujoco.mj_kinematics(m, d)
+                    site = d.site_xpos[lab.site]
+                    h = (float(site[2]) - table_z) * 1000
+                    if not -5 <= h <= 60:
+                        continue
+                    grid.append((lift, elbow, wrist, h, float(np.hypot(site[0] - d.xanchor[lab.jid[0]][0], site[1] - d.xanchor[lab.jid[0]][1])),
+                                 lift + elbow + wrist))
+    if not grid:
+        return {"poses": []}
+    out = []
+    for r in reaches:
+        best = min(grid, key=lambda g: abs(g[3] - height_mm) + 200 * abs(g[4] - r) + 0.7 * abs(g[5] - TOUCH_PITCH_DEG))
+        deg = [0.0, best[0], best[1], best[2], 0.0]
+        real = real_units.sim_to_real([math.radians(a) for a in deg], config.GRIPPER_CLOSED_RAD)
+        out.append({"i": len(out), "reach_cm": round(best[4] * 100, 1), "ee_h_mm": round(best[3], 1), "sim_deg": deg,
+                    "real": {k: round(float(v), 2) for k, v in real.items()}})
+    return {"poses": out}
 
 def handle_real_state(lab):
     """GET /studio/real/state: trạng thái cầu nối + tư thế 3D (nếu đã có góc khớp)."""
@@ -412,6 +640,12 @@ def handle_get(handler, lab, path, query):
             result = measurements()
         elif path == "/studio/real/mapping":
             result = real_units.get_mapping()
+        elif path == "/studio/real/touches":
+            result = touches(lab)
+        elif path == "/studio/real/touch-history":
+            result = touch_history(lab)
+        elif path == "/studio/real/touch-poses":
+            result = touch_poses(store, lab)
         elif path == "/studio/real/seed-plan":
             result = real_seed_plan(store, source, int(query.get("episode", "0")), float(query.get("speed", "0.25")))
         elif path == "/studio/case":
@@ -468,6 +702,13 @@ def handle_post(handler, lab):
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")
             result = real_units.set_mapping(body)
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "touch":
+            b = body if isinstance(body, dict) else {}
+            result = touch_mark(lab, b.get("note", ""), b.get("kind", "table"), b.get("target"), b.get("gap_mm", 0.0))
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "touch-delete":
+            result = touch_delete((body if isinstance(body, dict) else {}).get("idx", []))
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "touch-clear":
+            result = touch_clear()
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "torque-off":
             result = real_torque_off()
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "rest":

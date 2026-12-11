@@ -883,7 +883,7 @@ def main():
     ap.add_argument("--no-open", action="store_true", help="không tự mở trình duyệt")
     ap.add_argument("--recompute-reach", action="store_true", help="tính lại vùng với tới (mặc định dùng file results/reach_envelope.json nếu có)")
     args = ap.parse_args()
-    real_units.load_mapping()    # bảng đối chiếu sim<->thật đã đo (results/studio/real_map.json), nếu có
+    real_units.load_mapping()    # bảng đối chiếu sim<->thật đã đo (real_arm/<id>/mapping.json), nếu có
     lab = Lab()
     threading.Thread(target=lab.ensure_reach, kwargs={"force": args.recompute_reach}, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(lab))

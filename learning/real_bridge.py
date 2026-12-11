@@ -20,7 +20,7 @@ Mở HTTP chỉ trên 127.0.0.1 (mặc định cổng 8781). Studio chuyển ti�
   POST /play_stop             dừng phát, giữ nguyên tại chỗ (như /hold). Dừng khẩn, ngắt, /hold, /home, /target cũng huỷ lần phát
   POST /tuning   {max_step?, motors?: {tên: {thanh ghi: số}}, reset?}
                               tinh chỉnh. max_step đổi ngay; thanh ghi động cơ (PID, gia tốc, giới hạn mô-men) là EEPROM nên CHỈ ghi
-                              khi đã tắt lực. Tay thật: lưu theo id vào ~/.cache/sim_engine/real_tuning/<id>.json, kết nối lần sau
+                              khi đã tắt lực. Tay thật: lưu theo id vào real_arm/<id>/tuning.json (có commit), kết nối lần sau
                               tự ghi lại (LeRobot configure() luôn đặt lại PID mặc định khi kết nối)
 An toàn: chỉ nhận POST JSON, từ chối Origin lạ; đích bị kẹp trong giới hạn của chính tay đó (file hiệu chuẩn; tay giả: MJCF), chừa 3°;
 bước mỗi nhịp bị giới hạn; mất kết nối thì báo lỗi, không đoán.
@@ -80,7 +80,8 @@ LEROBOT_TUNING = {name: {"P_Coefficient": 16, "I_Coefficient": 0, "D_Coefficient
 LEROBOT_TUNING["gripper"].update({"Protection_Current": 250, "Overload_Torque": 25})   # so_follower.configure(): chỉ kẹp. Khớp khác để mặc định nhà máy (chưa biết số, đọc từ tay)
 from .. import paths   # noqa: E402  (đặt cạnh hằng số dùng nó)
 MEASURE_DIR = paths.STUDIO_DATA   # nơi ghi số đo phát kịch bản: real_measure.jsonl + play_logs/*.csv
-TUNING_DIR = Path.home() / ".cache" / "sim_engine" / "real_tuning"
+TUNING_DIR = paths.REAL_ARM      # real_arm/<id>/tuning.json: có commit, dùng chung mọi máy (README ở real_arm/)
+LEGACY_TUNING_DIR = Path.home() / ".cache" / "sim_engine" / "real_tuning"   # chỗ cũ, chỉ đọc khi chưa có file mới
 # Chip USB-serial của bo điều khiển servo bus (Waveshare / Feetech dùng CH340 / CH343 của QinHeng; vài bo dùng CP210x, FTDI)
 USB_SERIAL_VIDS = {0x1A86: "QinHeng CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI"}
 
@@ -159,12 +160,14 @@ def clamp_tuning(motors: dict) -> dict:
 def tuning_path(robot_id: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", robot_id) or robot_id.startswith("."):
         raise ValueError("id hiệu chuẩn chỉ gồm chữ, số, _ . -")
-    return TUNING_DIR / f"{robot_id}.json"
+    return TUNING_DIR / robot_id / "tuning.json"
 
 
 def load_tuning(robot_id: str) -> dict:
     """Tinh chỉnh đã lưu của tay `robot_id`: {"max_step"?: số, "motors": {...}}. Chưa có thì {}."""
     path = tuning_path(robot_id)
+    if not path.exists():
+        path = LEGACY_TUNING_DIR / f"{robot_id}.json"
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))

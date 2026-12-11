@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
 RESULTS = ROOT / "results"
 STUDIO_DATA = RESULTS / "studio"
+REAL_ARM = ROOT / "real_arm"      # cấu hình tay thật dùng chung mọi máy (có commit): bảng quy đổi, tinh chỉnh, hiệu chuẩn; xem real_arm/README.md
 REPLAY_ASSETS = ROOT / "static" / "replay"
 STUDIO_BUILD = ROOT / "static" / "studio"
 

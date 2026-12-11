@@ -1,4 +1,4 @@
-"""The Studio "Hướng dẫn" screen serves docs/*.md, docs/image/* and the HTML reports in docs/html/*."""
+"""The Studio "Hướng dẫn" screen serves docs/*.md, docs/image/* ."""
 
 from sim_engine.studio.api import docs_list, handle_docs
 
@@ -60,14 +60,11 @@ def test_train_stats_served_and_wellformed():
                 assert v is None or 0 <= v <= data[f"{part}_total"], e
 
 
-def test_reports_with_html_version_are_listed_and_served():
-    kinds = {d["name"]: d["kind"] for d in docs_list()}
-    assert kinds["so_tay_lerobot_tay_that"] == "html" and kinds["guide_vi"] == "md"
+def test_docs_list_has_titles_and_traversal_is_refused():
+    names = {d["name"]: d["title"] for d in docs_list()}
+    assert "so_tay_lerobot_tay_that" in names and "guide_vi" in names and all(names.values())
     h = FakeHandler()
-    handle_docs(h, "/studio/docs/html/so_tay_lerobot_tay_that.html")
-    assert h.sent[1] == "text/html" and b"<html" in h.sent[0]
-    h = FakeHandler()
-    handle_docs(h, "/studio/docs/html/../../config.py")
+    handle_docs(h, "/studio/docs/image/../../config.py")
     assert h.error == 404 and h.sent is None
 
 
