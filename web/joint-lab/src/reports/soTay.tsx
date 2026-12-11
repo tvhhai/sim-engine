@@ -4293,6 +4293,156 @@ một ván để kiểm.
 </code>
 </pre>
 </Cmd>
+<h3>
+Tắt máy và mở lại
+</h3>
+<p>
+<b>
+Trước khi tắt:
+</b>
+</p>
+<ol className="steps">
+<li>
+Bấm
+{" "}
+<b>
+Vị trí nghỉ (Lab)
+</b>
+, đợi tay đứng yên ở tư thế thấp, rồi
+{" "}
+<b>
+Ngắt
+</b>
+{" "}
+(hoặc
+{" "}
+<b>
+Tắt cầu nối
+</b>
+). Ngắt tắt lực nên tay sẽ rơi: đỡ tay nếu cần.
+</li>
+<li>
+Tắt nguồn tay
+{" "}
+<b>
+sau
+</b>
+{" "}
+khi đã Ngắt.
+</li>
+<li>
+<code>
+real_arm/my_follower/mapping.json
+</code>
+{" "}
+và
+{" "}
+<code>
+mapping_history.jsonl
+</code>
+{" "}
+do Studio ghi khi áp dụng bảng quy đổi: nhớ commit và push nếu muốn máy khác dùng.
+</li>
+</ol>
+<p>
+<b>
+Khi mở lại:
+</b>
+</p>
+<ol className="steps">
+<li>
+Cắm nguồn tay trước, USB sau. Cổng COM đổi khi cắm sang lỗ khác; Studio báo "Vừa cắm COMx" và tự chọn.
+</li>
+<li>
+Mở Studio → Tay thật →
+{" "}
+<b>
+Bật cầu nối (tay thật)
+</b>
+{" "}
+→
+{" "}
+<b>
+Kết nối tay thật
+</b>
+{" "}
+(id
+{" "}
+<code>
+my_follower
+</code>
+). Không chạy
+{" "}
+<code>
+lerobot-teleoperate
+</code>
+{" "}
+hay
+{" "}
+<code>
+check_real_arms
+</code>
+{" "}
+cùng lúc (chung cổng COM).
+</li>
+<li>
+Kiểm hiệu chuẩn trên máy còn khớp repo (hai file phải
+{" "}
+<code>
+khớp
+</code>
+; báo
+{" "}
+<code>
+KHÁC NHAU
+</code>
+{" "}
+thì không ghi đè, xem mục 3b):
+</li>
+</ol>
+<Cmd>
+<pre>
+<code>
+{"python -m sim_engine.tools.real_arm_config status"}
+</code>
+</pre>
+</Cmd>
+<ol className="steps">
+<li>
+Kiểm
+{" "}
+<code>
+Goal_Velocity
+</code>
+{" "}
+còn 0 sau khi tắt nguồn (thanh ghi này nằm trong RAM động cơ nên có thể về 100, khi đó tay đi chậm khoảng 9°/s). Chưa từng kiểm. Đóng Studio / cầu nối trước vì chung cổng; nếu thấy 100 thì ghi lại 0 (tắt lực khi ghi, xem mục 5):
+</li>
+</ol>
+<Cmd>
+<pre>
+<code>
+{"D:\\vla\\venv-lerobot\\Scripts\\python.exe -m sim_engine.learning.check_real_arms speed --port COM5"}
+</code>
+</pre>
+</Cmd>
+<ol className="steps">
+<li>
+Bấm
+{" "}
+<b>
+Vị trí nghỉ (Lab)
+</b>
+{" "}
+một lần: khuỷu sim nghỉ ở 85,1° nên khuỷu thật kỳ vọng khoảng 94,2° (chạm giới hạn cầu nối). Lệch hơn 2° thì đo lại ở mục 7c.
+</li>
+<li>
+<code>
+tuning.json
+</code>
+{" "}
+chưa có nên P/I/D là mặc định (16 / 0 / 32): khuỷu tụt khoảng 3° khi mở ra là do P thấp. Muốn thử P khuỷu 24-32: tắt lực, ghi, bật lực (mục 7b), rồi đo lại bước nhảy khuỷu và ghi vào mục 9.
+</li>
+</ol>
 <h2 id="nhat-ky">
 9. Nhật ký đo trên tay thật
 </h2>

@@ -651,6 +651,33 @@ Rồi `lerobot-record` 2-3 ván ngắn (mục 7) và `lerobot-replay` một ván
 python -m sim_engine.tools.real_arm_config export
 ```
 
+### Tắt máy và mở lại
+
+**Trước khi tắt:**
+
+1. Bấm **Vị trí nghỉ (Lab)**, đợi tay đứng yên ở tư thế thấp, rồi **Ngắt** (hoặc **Tắt cầu nối**). Ngắt tắt lực nên tay sẽ rơi: đỡ tay nếu cần.
+2. Tắt nguồn tay **sau** khi đã Ngắt.
+3. `real_arm/my_follower/mapping.json` và `mapping_history.jsonl` do Studio ghi khi áp dụng bảng quy đổi: nhớ commit và push nếu muốn máy khác dùng.
+
+**Khi mở lại:**
+
+1. Cắm nguồn tay trước, USB sau. Cổng COM đổi khi cắm sang lỗ khác; Studio báo "Vừa cắm COMx" và tự chọn.
+2. Mở Studio → Tay thật → **Bật cầu nối (tay thật)** → **Kết nối tay thật** (id `my_follower`). Không chạy `lerobot-teleoperate` hay `check_real_arms` cùng lúc (chung cổng COM).
+3. Kiểm hiệu chuẩn trên máy còn khớp repo (hai file phải `khớp`; báo `KHÁC NHAU` thì không ghi đè, xem mục 3b):
+
+```powershell
+python -m sim_engine.tools.real_arm_config status
+```
+
+4. Kiểm `Goal_Velocity` còn 0 sau khi tắt nguồn (thanh ghi này nằm trong RAM động cơ nên có thể về 100, khi đó tay đi chậm khoảng 9°/s). Chưa từng kiểm. Đóng Studio / cầu nối trước vì chung cổng; nếu thấy 100 thì ghi lại 0 (tắt lực khi ghi, xem mục 5):
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms speed --port COM5
+```
+
+5. Bấm **Vị trí nghỉ (Lab)** một lần: khuỷu sim nghỉ ở 85,1° nên khuỷu thật kỳ vọng khoảng 94,2° (chạm giới hạn cầu nối). Lệch hơn 2° thì đo lại ở mục 7c.
+6. `tuning.json` chưa có nên P/I/D là mặc định (16 / 0 / 32): khuỷu tụt khoảng 3° khi mở ra là do P thấp. Muốn thử P khuỷu 24-32: tắt lực, ghi, bật lực (mục 7b), rồi đo lại bước nhảy khuỷu và ghi vào mục 9.
+
 ## 9. Nhật ký đo trên tay thật
 
 Ghi vào bản md (`docs/so_tay_lerobot_tay_that.md` mục 9), rồi cập nhật trang TSX `reports/soTay.tsx` cùng lượt.
