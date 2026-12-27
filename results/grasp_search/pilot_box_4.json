@@ -1,0 +1,145 @@
+{
+ "box": {
+  "104": {
+   "base_ok": true,
+   "base_steps": 108,
+   "tried": 20,
+   "secs": 89.2,
+   "steps": 107,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "1009": {
+   "base_ok": true,
+   "base_steps": 141,
+   "tried": 21,
+   "secs": 83.0,
+   "steps": 139,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.024,
+       1.8
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2142": {
+   "base_ok": true,
+   "base_steps": 123,
+   "tried": 20,
+   "secs": 70.6,
+   "steps": 122,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2298": {
+   "base_ok": true,
+   "base_steps": 184,
+   "tried": 29,
+   "secs": 63.0,
+   "steps": 179,
+   "grasp": {
+    "profile": [
+     0.004,
+     -0.004,
+     true,
+     "direct",
+     null,
+     false
+    ],
+    "timing": {
+     "final": {
+      "original": [
+       0.018,
+       0.2,
+       1.6,
+       2.5,
+       null
+      ],
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2454": {
+   "base_ok": true,
+   "base_steps": 155,
+   "tried": 29,
+   "secs": 45.5,
+   "steps": 151,
+   "grasp": {
+    "profile": [
+     0.004,
+     0,
+     true,
+     "direct",
+     null,
+     false
+    ],
+    "timing": {
+     "final": {
+      "original": [
+       0.018,
+       0.2,
+       1.6,
+       2.5,
+       null
+      ],
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  }
+ }
+}

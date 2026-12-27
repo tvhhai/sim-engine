@@ -1,0 +1,80 @@
+{
+ "box": {
+  "52": {
+   "base_ok": true,
+   "base_steps": 127,
+   "tried": 20,
+   "secs": 85.7,
+   "steps": 127,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "208": {
+   "base_ok": true,
+   "base_steps": 160,
+   "tried": 20,
+   "secs": 173.4,
+   "steps": 158,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.024,
+       1.8
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2090": {
+   "base_ok": true,
+   "base_steps": 149,
+   "tried": 20,
+   "secs": 71.3,
+   "steps": 149,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2246": {
+   "base_ok": true,
+   "base_steps": 139,
+   "tried": 20,
+   "secs": 62.1,
+   "steps": 138,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2402": {
+   "base_ok": true,
+   "base_steps": 136,
+   "tried": 20,
+   "secs": 35.4,
+   "steps": 136,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  }
+ }
+}

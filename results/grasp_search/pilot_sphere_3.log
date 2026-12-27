@@ -1,0 +1,6 @@
+[1/5] seed 78: gốc đạt 140 bước -> 136 bước (cách mới) | thử 17 cách, 93.6 s
+[2/5] seed 238: gốc đạt 147 bước -> 147 bước  | thử 17 cách, 27.8 s
+[3/5] seed 2116: gốc đạt 154 bước -> 153 bước (cách mới) | thử 17 cách, 95.2 s
+[4/5] seed 2272: gốc đạt 170 bước -> 170 bước  | thử 17 cách, 33.7 s
+[5/5] seed 2428: gốc đạt 175 bước -> 175 bước  | thử 17 cách, 50.4 s
+Xong 5 seed: 2 có cách mới (0 cứu seed hỏng, 2 rút ngắn, tổng 5 bước)

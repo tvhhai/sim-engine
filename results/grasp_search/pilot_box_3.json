@@ -1,0 +1,127 @@
+{
+ "box": {
+  "78": {
+   "base_ok": true,
+   "base_steps": 143,
+   "tried": 20,
+   "secs": 108.4,
+   "steps": 140,
+   "grasp": {
+    "profile": null,
+    "timing": [
+     0.018,
+     0.25,
+     1.6,
+     2.5,
+     0.06
+    ]
+   },
+   "robust": true
+  },
+  "238": {
+   "base_ok": true,
+   "base_steps": 147,
+   "tried": 29,
+   "secs": 51.0,
+   "steps": 143,
+   "grasp": {
+    "profile": [
+     0.004,
+     0,
+     true,
+     "direct",
+     null,
+     false
+    ],
+    "timing": {
+     "final": {
+      "original": [
+       0.018,
+       0.2,
+       1.6,
+       2.5,
+       null
+      ],
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2116": {
+   "base_ok": true,
+   "base_steps": 188,
+   "tried": 20,
+   "secs": 109.7,
+   "steps": 164,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2272": {
+   "base_ok": true,
+   "base_steps": 158,
+   "tried": 29,
+   "secs": 52.9,
+   "steps": 153,
+   "grasp": {
+    "profile": [
+     0,
+     -0.004,
+     true,
+     "direct",
+     null,
+     false
+    ],
+    "timing": {
+     "final": {
+      "original": [
+       0.018,
+       0.2,
+       1.6,
+       2.5,
+       null
+      ],
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2428": {
+   "base_ok": true,
+   "base_steps": 178,
+   "tried": 20,
+   "secs": 53.3,
+   "steps": 178,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  }
+ }
+}

@@ -1,0 +1,101 @@
+{
+ "sphere": {
+  "130": {
+   "base_ok": true,
+   "base_steps": 154,
+   "tried": 17,
+   "secs": 84.2,
+   "steps": 153,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2012": {
+   "base_ok": true,
+   "base_steps": 108,
+   "tried": 17,
+   "secs": 55.8,
+   "steps": 107,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2168": {
+   "base_ok": true,
+   "base_steps": 178,
+   "tried": 17,
+   "secs": 65.5,
+   "steps": 178,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2324": {
+   "base_ok": true,
+   "base_steps": 126,
+   "tried": 17,
+   "secs": 73.3,
+   "steps": 122,
+   "grasp": {
+    "profile": null,
+    "timing": [
+     0.018,
+     0.25,
+     1.6,
+     2.5,
+     0.06
+    ]
+   },
+   "robust": true
+  },
+  "2480": {
+   "base_ok": true,
+   "base_steps": 130,
+   "tried": 17,
+   "secs": 72.1,
+   "steps": 129,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  }
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "sphere": {
+  "104": {
+   "base_ok": true,
+   "base_steps": 108,
+   "tried": 17,
+   "secs": 71.4,
+   "steps": 107,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "1009": {
+   "base_ok": true,
+   "base_steps": 136,
+   "tried": 17,
+   "secs": 57.3,
+   "steps": 136,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2142": {
+   "base_ok": true,
+   "base_steps": 125,
+   "tried": 17,
+   "secs": 56.6,
+   "steps": 124,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2298": {
+   "base_ok": true,
+   "base_steps": 195,
+   "tried": 17,
+   "secs": 36.9,
+   "steps": 195,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2454": {
+   "base_ok": true,
+   "base_steps": 167,
+   "tried": 17,
+   "secs": 30.8,
+   "steps": 167,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  }
+ }
+}

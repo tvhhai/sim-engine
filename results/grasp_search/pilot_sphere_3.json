@@ -1,0 +1,75 @@
+{
+ "sphere": {
+  "78": {
+   "base_ok": true,
+   "base_steps": 140,
+   "tried": 17,
+   "secs": 93.6,
+   "steps": 136,
+   "grasp": {
+    "profile": null,
+    "timing": [
+     0.018,
+     0.2,
+     1.6,
+     2.5,
+     0.045
+    ]
+   },
+   "robust": true
+  },
+  "238": {
+   "base_ok": true,
+   "base_steps": 147,
+   "tried": 17,
+   "secs": 27.8,
+   "steps": 147,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2116": {
+   "base_ok": true,
+   "base_steps": 154,
+   "tried": 17,
+   "secs": 95.2,
+   "steps": 153,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2272": {
+   "base_ok": true,
+   "base_steps": 170,
+   "tried": 17,
+   "secs": 33.7,
+   "steps": 170,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2428": {
+   "base_ok": true,
+   "base_steps": 175,
+   "tried": 17,
+   "secs": 50.4,
+   "steps": 175,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  }
+ }
+}

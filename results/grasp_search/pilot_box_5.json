@@ -1,0 +1,101 @@
+{
+ "box": {
+  "130": {
+   "base_ok": true,
+   "base_steps": 153,
+   "tried": 20,
+   "secs": 96.4,
+   "steps": 152,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2012": {
+   "base_ok": true,
+   "base_steps": 106,
+   "tried": 20,
+   "secs": 66.4,
+   "steps": 105,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  },
+  "2168": {
+   "base_ok": true,
+   "base_steps": 179,
+   "tried": 20,
+   "secs": 84.7,
+   "steps": 179,
+   "grasp": null,
+   "robust": null,
+   "note": "kh\u00f4ng t\u00ecm \u0111\u01b0\u1ee3c c\u00e1ch t\u1ed1t h\u01a1n"
+  },
+  "2324": {
+   "base_ok": true,
+   "base_steps": 124,
+   "tried": 20,
+   "secs": 87.3,
+   "steps": 123,
+   "grasp": {
+    "profile": null,
+    "timing": [
+     0.018,
+     0.2,
+     1.6,
+     2.5,
+     0.045
+    ]
+   },
+   "robust": true
+  },
+  "2480": {
+   "base_ok": true,
+   "base_steps": 132,
+   "tried": 20,
+   "secs": 63.9,
+   "steps": 131,
+   "grasp": {
+    "profile": null,
+    "timing": {
+     "final": {
+      "original": null,
+      "carry": [
+       0.03,
+       2.0
+      ],
+      "lower": 0.0,
+      "place_threshold": null,
+      "short_arc": false
+     }
+    }
+   },
+   "robust": true
+  }
+ }
+}
