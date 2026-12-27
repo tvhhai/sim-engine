@@ -6,7 +6,7 @@ thật, policy viết tay làm "chuyên gia" sinh dữ liệu, và quy trình hu
 Dự án khởi đầu từ bản bootcamp [RajatDandekar/sim-engine](https://github.com/RajatDandekar/sim-engine) (README gốc lưu ở
 [`docs/upstream_README.md`](docs/upstream_README.md)), nay phát triển độc lập, không đồng bộ lại với bản đó. Nhánh chính: **`main`**.
 
-![Replay: seed 1019, bóng 3 cm, đang mang bóng sau khi nhấc lên rồi kéo về](docs/image/studio/replay.png)
+![Replay: hộp 4 cm, đang mang hộp; bên phải là đích IK và sai số của tay](docs/image/studio/replay.png)
 
 ## Sim Studio
 
@@ -26,7 +26,9 @@ cd .. && python -m sim_engine.studio          # mở http://127.0.0.1:8765
 
 Trên Windows có thể bấm đúp `open_studio.cmd`.
 
-![Lab: đặt cảnh trên mặt bàn, vùng gắp xanh, cấu hình vật và bát](docs/image/studio/lab.png)
+![Lab: đặt cảnh trên mặt bàn, vùng gắp, cấu hình vật và hộp đựng](docs/image/studio/lab.png)
+
+![Hướng dẫn: tài liệu tiếng Việt đọc ngay trong Studio](docs/image/studio/docs.png)
 
 ## Policy viết tay
 
@@ -65,6 +67,35 @@ cấu hình tay dùng chung giữa các máy ở [`real_arm/`](real_arm/README.m
 - `python -m sim_engine.learning.lerobot_cli record|teleoperate|rollout ...`: lệnh LeRobot có thêm camera `opencv_crop` (cùng cách cắt).
 
 Cầu nối, teleop và ghi demo dùng chung cổng COM nên chỉ chạy một thứ một lúc.
+
+![Màn Tay thật: kết nối, điều khiển từng khớp, mô hình 3D theo góc tay, bảng góc Thật / Đích / Home / Sim](docs/image/studio/real-arm.png)
+
+*Ảnh ở mục này chụp với tay giả (`real_bridge --fake`); số đo chạm bàn là số đo trên tay thật.*
+
+### Đồng bộ toạ độ sim <-> tay thật
+
+Tay thật (LeRobot) đo khớp bằng độ tính từ giữa dải hiệu chuẩn, sim dùng radian theo mô hình MuJoCo. Hai bên được nối bằng **bảng quy
+đổi** ở `real_arm/<id>/mapping.json`, đổi đơn vị tại một chỗ duy nhất (`real_units.py`):
+
+```
+góc_sim = dấu × góc_thật + độ_lệch                          (5 khớp tay)
+kẹp     = nội suy giữa gripper_closed và gripper_open       (0-100 của LeRobot)
+```
+
+Các bước khi đổi máy, hiệu chuẩn lại hoặc thấy mô hình lệch tay thật:
+
+1. **Cài hiệu chuẩn từ repo:** `python -m sim_engine.tools.real_arm_config status`, rồi `apply` (hoặc `export` sau khi hiệu chuẩn lại).
+2. **Xem góc:** tab *Góc khớp* đặt cạnh nhau góc Thật, Đích, Home và Sim; khung 3D vẽ theo góc tay đang đọc.
+3. **Đo bằng cách chạm bàn:** tab *Chạm bàn*, chỉnh cho mũi kẹp vừa chạm mặt bàn thật rồi đánh dấu. Sim tính độ cao mũi kẹp từ góc
+   đó; chênh so với độ cao chạm (6,5 mm) chính là sai số. Đánh dấu từ 3 điểm trở lên, ở các tầm với khác nhau.
+
+   ![Chạm bàn: tinh chỉnh từng khớp và đánh dấu điểm chạm](docs/image/studio/real-arm-touch.png)
+
+4. **Áp dụng gợi ý và so lại:** Studio đề xuất độ lệch cho vai, khuỷu, cổ tay; bảng lịch sử giữ 3 bản gần nhất để so và dùng lại. Trên
+   tay đang dùng, sai số RMS giảm từ 3,4 mm xuống khoảng 1 mm.
+
+   ![Lịch sử bảng quy đổi: độ lệch, RMS và sai số lớn nhất qua từng lần chỉnh](docs/image/studio/real-arm-history.png)
+
 
 ## Công cụ
 
