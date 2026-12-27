@@ -13,8 +13,11 @@ Mở HTTP chỉ trên 127.0.0.1 (mặc định cổng 8781). Studio chuyển ti�
   POST /hold                  đích = vị trí hiện tại (dừng tại chỗ, vẫn giữ lực)
   POST /estop                 DỪNG KHẨN: tắt lực mọi động cơ ngay, xoá đích. Tay KHÔNG có phanh: tay sẽ rơi theo trọng lực
   POST /enable                bật lực lại sau dừng khẩn (đích = vị trí hiện tại, không giật)
+  POST /jog      {speeds: {khớp: độ/giây}, seq?}   chạy đều khi giữ phím; phải gửi lại trong JOG_TTL giây, {} = dừng. Tốc độ tự chọn, không qua max_step
   POST /disconnect            ngắt (tắt lực)
   GET  /ports                 cổng serial đang cắm (Studio hỏi mỗi 2 giây để thấy ngay khi cắm / rút USB)
+  GET  /probe                 đọc điện áp từng cổng bo servo (chỉ đọc, không bật lực) để nhận tay nào là follower (~12 V) / leader (~5 V);
+                              bỏ qua cổng đang kết nối. Kết nối cũng từ chối cổng điện áp thấp (nhầm leader)
   POST /play     {points, dt, speed?, label?}   phát một quỹ đạo (points: danh sách {6 khớp}, cách nhau dt giây gốc) với tốc độ speed (0,1-1;
                               mặc định 0,25). Tay đi tới điểm đầu (qua max_step) rồi mới phát; đích vẫn bị kẹp giới hạn khớp. /state có "play"
   POST /play_stop             dừng phát, giữ nguyên tại chỗ (như /hold). Dừng khẩn, ngắt, /hold, /home, /target cũng huỷ lần phát
@@ -28,6 +31,7 @@ bước mỗi nhịp bị giới hạn; mất kết nối thì báo lỗi, khôn
 import argparse
 import csv
 import json
+import os
 import sys
 import math
 import re
@@ -48,6 +52,16 @@ CONTROL_HZ = 30
 DEFAULT_MAX_STEP = 2.0   # độ (hoặc % kẹp) mỗi nhịp 30 Hz = 60 độ/giây: đủ chậm để kịp bấm dừng khẩn
 ALLOWED_ORIGINS = ("http://127.0.0.1", "http://localhost")
 MAX_STEP_RANGE = (0.2, 6.0)   # 6 - 180 độ/giây; trên 6 khó kịp bấm dừng khẩn
+# Chạy theo phím (/jog): cầu nối tự cộng vận tốc từng nhịp nên đều, không phụ thuộc nhịp gửi của trình duyệt
+JOG_MAX_SPEED = 120.0         # độ (hoặc % kẹp) mỗi giây
+JOG_ACCEL = 400.0             # độ/giây²: lên 100 độ/giây trong 0,25 giây, không giật lúc bắt đầu
+JOG_TTL = 0.35                # giây: trình duyệt treo / đóng tab / mất mạng thì tự dừng
+JOG_LEAD = (5.0, 0.2)         # lệnh đi trước tay thật tối đa a + b·tốc độ (tay trễ 0,13-0,2 giây, đo 2026-12-11); bị vướng thì không dồn xa thêm
+JOG_STOP_LEAD = (4.0, 0.05)   # nhả phím: lệnh lùi về cách tay thật tối đa chừng này để dừng sớm; 4 độ = chừa phần khuỷu võng ~3 độ, tránh tụt mỗi lần nhả
+# Kẹp chạm vật: đích khép sâu hơn vật thì động cơ gồng tới quá tải. Kẹp đứng yên đủ lâu thì chỉ ép quá vị trí hiện tại GRIP_SQUEEZE %
+GRIP_SQUEEZE = 3.0            # % kẹp, ước tính ~22 % tải (đo 2026-12-27: lệch 0,755 % ứng 5,6 % tải, P = 16)
+GRIP_STALL_TICKS = 8          # ~0,27 giây không nhúc nhích = đã chạm
+GRIP_STALL_MOVE = 0.4         # % kẹp: nhích ít hơn mức này coi là đứng yên
 LINK_LOST_TICKS = 90           # 90 nhịp lỗi liên tiếp (~3 giây) thì coi là mất liên lạc và tự ngắt
 TELEMETRY_EVERY = 15          # đọc tải / nhiệt / điện áp mỗi 15 nhịp (2 lần/giây) để không làm chậm vòng 30 Hz
 # Phát kịch bản (quỹ đạo từ mô phỏng): bộ phát chạy trong vòng 30 Hz, chỉ ĐẶT ĐÍCH; đích vẫn bị kẹp giới hạn khớp và đi qua max_step
@@ -123,6 +137,61 @@ def clamp_joints(joints: dict, limits: dict) -> dict:
             raise ValueError(f"Giá trị không hợp lệ cho {name}")
         lo, hi = limits[name]
         out[name] = min(hi, max(lo, v))
+    return out
+
+
+FOLLOWER_MIN_VOLT = float(os.environ.get("SIM_FOLLOWER_MIN_VOLT", "9.0"))   # follower 12 V nghỉ ~11,5-12,5 V; bản 7,4 V thì đặt biến này thấp hơn (vd 6)
+LEADER_MAX_VOLT = 6.5                                                      # leader cấp 5 V đọc ~5 V
+
+
+def arm_role(volts: float) -> str:
+    """Nhận tay theo điện áp đọc được ở động cơ: leader (~5 V), follower (~12 V), còn lại 'unknown' (vd bản 7,4 V)."""
+    if volts <= LEADER_MAX_VOLT:
+        return "leader"
+    return "follower" if volts >= FOLLOWER_MIN_VOLT else "unknown"
+
+
+def check_follower_voltage(port: str, volts: list):
+    """Từ chối kết nối khi điện áp thấp như leader: cầu nối sẽ áp hiệu chuẩn follower lên một tay khác loại (tỉ số động cơ khác) và bật lực."""
+    if volts and max(volts) < FOLLOWER_MIN_VOLT:
+        raise RuntimeError(f"Cổng {port} đọc {max(volts):.1f} V: giống tay leader (5 V), không phải follower (~12 V). "
+                           f"Bấm 'Nhận tay' để chọn đúng cổng; bản follower 7,4 V thì đặt biến SIM_FOLLOWER_MIN_VOLT thấp hơn")
+
+
+def read_port_volts(port: str) -> list:
+    """Điện áp (V) từng động cơ ID 1-6 trên một cổng. Chỉ đọc, không bật lực. Cổng đang bị chương trình khác giữ thì ném lỗi."""
+    from .check_real_arms import MOTORS, raw_bus
+
+    bus = raw_bus(port)
+    bus.connect(handshake=False)
+    try:
+        volts = []
+        for m in MOTORS:
+            try:
+                volts.append(bus.read("Present_Voltage", m, normalize=False, num_retry=1) / 10)
+            except Exception:       # thiếu một động cơ: vẫn đủ để nhận vai
+                pass
+        if not volts:
+            raise RuntimeError("không có động cơ nào trả lời")
+        return volts
+    finally:
+        bus.disconnect(disable_torque=False)
+
+
+def probe_ports(skip=(), reader=None) -> list:
+    """Quét cổng giống bo servo, đọc điện áp để nhận vai. Từng cổng lỗi thì ghi lỗi của cổng đó, không làm hỏng cả lần quét."""
+    reader = reader or read_port_volts
+    out = []
+    for p in list_ports():
+        if not p["likely"] or p["device"] in skip:
+            continue
+        item = {"device": p["device"], "chip": p["chip"]}
+        try:
+            volts = reader(p["device"])
+            item.update(volts=round(max(volts), 1), role=arm_role(max(volts)))
+        except Exception as exc:
+            item.update(volts=None, role="unknown", error=str(exc)[:160])
+        out.append(item)
     return out
 
 
@@ -249,6 +318,7 @@ class LeRobotArm:
         bus = self.robot.bus
         bus.connect()
         try:
+            check_follower_voltage(port, [bus.read("Present_Voltage", n, normalize=False, num_retry=1) / 10 for n in JOINTS])
             bus.disable_torque()
             if not bus.is_calibrated:              # file có nhưng động cơ chưa nhận: ghi vào (giống _keep_calibration_file)
                 bus.write_calibration(self.robot.calibration)
@@ -320,6 +390,9 @@ class Bridge:
         self._snapshot = {"connected": False}         # trạng thái gần nhất, trả khi vòng điều khiển đang giữ khoá lâu
         self.play_report = None                       # thống kê lần phát vừa xong (xem _finish_report)
         self.play_job, self.play_last = None, ""     # kịch bản đang phát / lý do kết thúc lần phát trước ("done", "stopped", ...)
+        self.jog_want, self.jog_speed = {}, {}       # tốc độ phím yêu cầu / tốc độ đang chạy (sau khi tăng tốc dần)
+        self.jog_until, self.jog_seq = 0.0, 0
+        self.grip_anchor, self.grip_ticks, self.gripping = None, 0, False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -411,6 +484,7 @@ class Bridge:
                              "index": 0.0, "started": time.monotonic(), "clipped": clipped, "log": [],
                              "meta": meta if isinstance(meta, dict) and len(json.dumps(meta)) < 4000 else {}}
             self.play_last = ""
+            self._clear_jog()
             self.target = dict(clean[0])
 
     def _advance_play(self, tick: float):
@@ -437,6 +511,8 @@ class Bridge:
     def _drop_locked(self, reason: str):
         """Bỏ kết nối (đang giữ self.lock). Luôn đưa về trạng thái 'chưa kết nối', kể cả khi đóng cổng báo lỗi (USB đã rút)."""
         self._cancel_play("disconnected")
+        self._clear_jog()
+        self.grip_anchor, self.grip_ticks, self.gripping = None, 0, False
         arm, self.arm = self.arm, None
         # xoá cả góc / Home: để lại thì giao diện hiện số cũ như thể tay vẫn nối
         self.present = self.home = self.target = self.command = self.tuning = self.telemetry = None
@@ -457,24 +533,75 @@ class Bridge:
         with self.lock:
             self._require(active=True)
             self._cancel_play("manual")
-            self.target = {**self.target, **clamp_joints(joints, self.arm.limits)}
+            clean = clamp_joints(joints, self.arm.limits)
+            for n in clean:                        # đích đặt thẳng thắng phím đang giữ ở cùng khớp
+                self.jog_want.pop(n, None), self.jog_speed.pop(n, None)
+            self.target = {**self.target, **clean}
+
+    def jog(self, speeds: dict, seq: int = 0):
+        """Đặt tốc độ từng khớp (độ/giây, kẹp %/giây) khi giữ phím; {} = dừng. `seq` tăng dần: gói cũ tới muộn sau lệnh dừng bị bỏ qua."""
+        with self.lock:
+            self._require(active=True)
+            if self.play_job:
+                if speeds:
+                    raise ValueError("Đang phát kịch bản: dừng phát trước khi điều khiển bằng phím")
+                return
+            clean = clamp_joints(speeds, {n: (-JOG_MAX_SPEED, JOG_MAX_SPEED) for n in JOINTS})
+            if seq and seq < self.jog_seq:
+                return
+            self.jog_seq = seq or self.jog_seq
+            self.jog_want, self.jog_until = {n: v for n, v in clean.items() if v}, time.monotonic() + JOG_TTL
+
+    def _clear_jog(self):
+        self.jog_want, self.jog_speed = {}, {}
+
+    def _advance_jog(self, dt: float):
+        """Mỗi nhịp (đang giữ self.lock): cộng vận tốc vào lệnh của các khớp đang giữ phím; khớp vừa nhả thì dừng."""
+        want = self.jog_want if time.monotonic() < self.jog_until else {}
+        for n in {*want, *self.jog_speed}:
+            now, v = self.present[n], self.jog_speed.get(n, 0.0)
+            if n in want:
+                v += max(-JOG_ACCEL * dt, min(JOG_ACCEL * dt, want[n] - v))
+                self.jog_speed[n] = v
+                lead, goal = JOG_LEAD[0] + JOG_LEAD[1] * abs(v), self.command[n] + v * dt
+            else:
+                del self.jog_speed[n]
+                lead, goal = JOG_STOP_LEAD[0] + JOG_STOP_LEAD[1] * abs(v), self.command[n]
+            lo, hi = self.arm.limits[n]
+            self.command[n] = self.target[n] = min(hi, max(lo, min(now + lead, max(now - lead, goal))))
+
+    def _guard_grip(self):
+        """Kẹp đang khép mà đứng yên (chạm vật): giữ lực ép vừa phải thay vì ép tới quá tải. Vật tuột ra thì kẹp khép tiếp tới đích."""
+        now = self.present["gripper"]
+        if self.command["gripper"] >= now - GRIP_SQUEEZE:
+            self.grip_anchor, self.grip_ticks, self.gripping = now, 0, False
+            return
+        if self.grip_anchor is None or abs(now - self.grip_anchor) > GRIP_STALL_MOVE:
+            self.grip_anchor, self.grip_ticks = now, 0
+        self.grip_ticks += 1
+        self.gripping = self.grip_ticks >= GRIP_STALL_TICKS
+        if self.gripping:
+            self.command["gripper"] = now - GRIP_SQUEEZE
 
     def go_home(self):
         with self.lock:
             self._require(active=True)
             self._cancel_play("manual")
+            self._clear_jog()
             self.target = dict(self.home)
 
     def hold(self):
         with self.lock:
             self._require(active=True)
             self._cancel_play("stopped")
+            self._clear_jog()
             self.target = dict(self.present)
             self.command = dict(self.present)
 
     def estop(self):
         with self.lock:           # không _require: dừng khẩn luôn được bấm
             self._cancel_play("estop")
+            self._clear_jog()
             self.estopped = True
             if self.arm is not None:
                 self.arm.set_torque(False)
@@ -547,7 +674,7 @@ class Bridge:
                 "max_step": self.max_step, "limits": self.arm.limits if self.arm else None, "id": self.robot_id,
                 "tuning": self.tuning, "telemetry": self.telemetry, "tuning_defaults": LEROBOT_TUNING,
                 "tuning_ranges": TUNING_REGISTERS, "max_step_range": MAX_STEP_RANGE,
-                "play_report": self.play_report, "notice": self.notice, "busy": False}
+                "play_report": self.play_report, "notice": self.notice, "gripping": self.gripping, "busy": False}
 
     def close(self):
         self._stop.set()
@@ -575,7 +702,9 @@ class Bridge:
                                 self._advance_play(period)
                                 if job["phase"] == "run":      # ghi đích và góc đo được mỗi nhịp để đo độ lệch sim <-> thật
                                     job["log"].append((time.monotonic() - job["started"], dict(self.target), dict(self.present)))
+                            self._advance_jog(period)
                             self.command = step_toward(self.command, self.target, self.max_step)
+                            self._guard_grip()
                             self.arm.write(self.command)
                         if count % TELEMETRY_EVERY == 0:
                             self.telemetry = self.arm.telemetry()
@@ -609,6 +738,9 @@ def make_handler(bridge: Bridge):
             path = urlparse(self.path).path
             if path == "/state":
                 self._json(bridge.state())
+            elif path == "/probe":
+                held = bridge.arm.port if (bridge.arm is not None and not bridge.fake) else None
+                self._json({"ports": [] if bridge.fake else probe_ports(skip=(held,) if held else ()), "mode": "fake" if bridge.fake else "real"})
             elif path == "/ports":
                 self._json({"ports": list_ports(), "mode": "fake" if bridge.fake else "real"})
             else:
@@ -642,6 +774,10 @@ def make_handler(bridge: Bridge):
                     if not isinstance(body.get("joints"), dict):
                         raise ValueError("Thiếu joints")
                     bridge.set_target(body["joints"])
+                elif path == "/jog":
+                    if not isinstance(body.get("speeds"), dict):
+                        raise ValueError("Thiếu speeds")
+                    bridge.jog(body["speeds"], int(body.get("seq", 0)))
                 elif path == "/home":
                     bridge.go_home()
                 elif path == "/hold":

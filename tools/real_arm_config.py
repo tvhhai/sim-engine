@@ -53,16 +53,16 @@ def status(robot_id: str, leader_id: str) -> list[dict]:
     for it in items(robot_id, leader_id):
         repo_has, local = it["repo"].is_file(), it["local"]
         if local is None:
-            state = "có trong repo (dùng thẳng)" if repo_has else "chưa có (dùng mặc định)"
+            code, state = ("direct", "có trong repo (dùng thẳng)") if repo_has else ("default", "chưa có (dùng mặc định)")
         elif repo_has and local.is_file():
-            state = "khớp" if same(it["repo"], local) else "KHÁC NHAU"
+            code, state = ("match", "khớp") if same(it["repo"], local) else ("differ", "KHÁC NHAU")
         elif repo_has:
-            state = "chỉ có trong repo: chạy apply"
+            code, state = "repo_only", "chỉ có trong repo: chạy apply"
         elif local.is_file():
-            state = "chỉ có trên máy này: chạy export rồi commit"
+            code, state = "local_only", "chỉ có trên máy này: chạy export rồi commit"
         else:
-            state = "chưa có ở đâu"
-        rows.append({"name": it["name"], "state": state, "repo": str(it["repo"]), "local": str(local) if local else "-"})
+            code, state = "missing", "chưa có ở đâu"
+        rows.append({"name": it["name"], "code": code, "state": state, "repo": str(it["repo"]), "local": str(local) if local else "-"})
     return rows
 
 
@@ -91,6 +91,16 @@ def sync(direction: str, robot_id: str, leader_id: str, dry: bool) -> list[str]:
         src, dst = (it["local"], it["repo"]) if direction == "export" else (it["repo"], it["local"])
         out.append(f"{it['name']}: {copy_file(src, dst, dry, backup=direction == 'apply')}")
     return out
+
+
+def install_missing(robot_id: str, leader_id: str) -> list[str]:
+    """Nạp file hiệu chuẩn máy này CHƯA có từ repo; trả tên file đã chép. Không bao giờ ghi đè bản đang có (khác nhau thì người dùng chọn)."""
+    done = []
+    for it in items(robot_id, leader_id):
+        if it["local"] is not None and it["repo"].is_file() and not it["local"].exists():
+            copy_file(it["repo"], it["local"], dry=False, backup=False)
+            done.append(it["name"])
+    return done
 
 
 def main(argv=None):

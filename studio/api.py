@@ -16,6 +16,7 @@ import urllib.request
 import mujoco
 
 from .. import config, paths, real_units
+from ..tools import real_arm_config
 from .store import render_full_replay
 
 
@@ -91,7 +92,7 @@ def handle_train_stats(handler):
 
 
 # --- Tay thật: Studio chỉ chuyển tiếp tới cầu nối learning/real_bridge.py (chạy trong venv có LeRobot) ---
-REAL_COMMANDS = {"connect", "disconnect", "target", "home", "hold", "estop", "enable", "tuning", "play_stop"}
+REAL_COMMANDS = {"connect", "disconnect", "target", "home", "hold", "estop", "enable", "tuning", "play_stop", "jog"}
 
 
 def bridge_call(path, body=None, timeout=2.0):
@@ -116,6 +117,35 @@ def bridge_call(path, body=None, timeout=2.0):
 # Cầu nối chạy trong venv LeRobot (config.REAL_BRIDGE_PYTHON), Studio chỉ mở một tiến trình con với tham số cố định
 # (không nhận lệnh tuỳ ý từ trình duyệt). Cầu nối do người dùng tự mở ngoài Studio thì Studio dùng được nhưng không tắt được.
 _bridge_proc = {"proc": None, "fake": False}
+
+
+# --- Cấu hình tay (real_arm/<id>/ trong repo <-> cache LeRobot của máy), thay cho lệnh tools.real_arm_config ---
+LEADER_ID = "my_leader"
+
+
+def _arm_id(value):
+    robot_id = str(value or config.REAL_ARM_ID)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", robot_id) or robot_id.startswith("."):   # id thành tên file: chặn đường dẫn lạ
+        raise ValueError("id hiệu chuẩn chỉ gồm chữ, số, _ . -")
+    return robot_id
+
+
+def arm_config(robot_id=None):
+    """GET /studio/real/config?id=: từng file cấu hình đang khớp / thiếu / khác giữa repo và máy này."""
+    robot_id = _arm_id(robot_id)
+    rows = real_arm_config.status(robot_id, LEADER_ID)
+    return {"id": robot_id, "items": [{k: r[k] for k in ("name", "code", "state")} for r in rows]}
+
+
+def arm_config_sync(body):
+    """POST /studio/real/config {action: "apply" (repo -> máy, lưu bản cũ) | "export" (máy -> repo), id}. Đang kết nối tay thì từ chối."""
+    action, robot_id = body.get("action"), _arm_id(body.get("id"))
+    if action not in ("apply", "export"):
+        raise ValueError("action phải là apply hoặc export")
+    if bridge_call("/state", timeout=1.0).get("connected"):
+        raise ValueError("Ngắt kết nối tay trước khi đổi hiệu chuẩn")
+    lines = real_arm_config.sync(action, robot_id, LEADER_ID, dry=False)
+    return {**arm_config(robot_id), "lines": lines}
 
 
 def bridge_alive(timeout=0.8):
@@ -187,6 +217,33 @@ def stop_bridge():
         proc.kill()
     _bridge_proc["proc"] = None
     return {"stopped": True, "running": False}
+
+
+_camera_proc = {"proc": None}
+
+
+def start_cameras():
+    """Mở learning/camera_server.py trong venv LeRobot (tham số cố định). Đã chạy rồi thì thôi."""
+    proc = _camera_proc["proc"]
+    if proc is not None and proc.poll() is None:
+        return {"started": False}
+    python = config.REAL_BRIDGE_PYTHON
+    if not Path(python).is_file():
+        raise ValueError(f"Không thấy Python của LeRobot: {python}. Đặt biến môi trường SIM_REAL_PYTHON rồi mở lại Studio.")
+    paths.STUDIO_DATA.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    with open(paths.STUDIO_DATA / "camera_server.log", "wb") as log:
+        _camera_proc["proc"] = subprocess.Popen(
+            [python, "-m", "sim_engine.learning.camera_server", "--port", str(config.REAL_CAMERA_PORT)], cwd=str(paths.ROOT), env=env,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return {"started": True}
+
+
+@atexit.register
+def _stop_cameras_on_exit():
+    proc = _camera_proc["proc"]
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
 
 
 @atexit.register
@@ -621,6 +678,9 @@ def handle_get(handler, lab, path, query):
     if path == "/studio/real/ports":                 # cổng USB đang cắm (cầu nối liệt kê vì venv Studio không có pyserial)
         handler._send(json.dumps(bridge_call("/ports", timeout=1.5), ensure_ascii=False))
         return True
+    if path == "/studio/real/probe":                 # nhận follower / leader theo điện áp (chỉ đọc); mở từng cổng nên cho 10 giây
+        handler._send(json.dumps(bridge_call("/probe", timeout=10), ensure_ascii=False))
+        return True
     if path == "/studio/docs" or path.startswith("/studio/docs/"):
         handle_docs(handler, path)
         return True
@@ -640,6 +700,8 @@ def handle_get(handler, lab, path, query):
             result = measurements()
         elif path == "/studio/real/mapping":
             result = real_units.get_mapping()
+        elif path == "/studio/real/config":
+            result = arm_config(query.get("id"))
         elif path == "/studio/real/touches":
             result = touches(lab)
         elif path == "/studio/real/touch-history":
@@ -696,12 +758,18 @@ def handle_post(handler, lab):
         if len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] in REAL_COMMANDS:
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")
+            if parts[3] == "connect" and body.get("port") != "FAKE":   # máy chưa có hiệu chuẩn thì tự nạp từ repo (không ghi đè)
+                real_arm_config.install_missing(_arm_id(body.get("id")), LEADER_ID)
             # connect có thể chậm (mở cổng, ghi hiệu chuẩn); lệnh khác phải nhanh
             result = bridge_call("/" + parts[3], body, timeout=15.0 if parts[3] == "connect" else 2.0)
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "mapping":
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")
             result = real_units.set_mapping(body)
+        elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "config":
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            result = arm_config_sync(body)
         elif len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] == "touch":
             b = body if isinstance(body, dict) else {}
             result = touch_mark(lab, b.get("note", ""), b.get("kind", "table"), b.get("target"), b.get("gap_mm", 0.0))
@@ -717,6 +785,8 @@ def handle_post(handler, lab):
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")
             result = play_seed(store, body)
+        elif parts[1:] == ["studio", "real", "cameras", "start"]:
+            result = start_cameras()
         elif len(parts) == 5 and parts[1:4] == ["studio", "real", "bridge"] and parts[4] in ("start", "stop"):
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")

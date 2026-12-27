@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { diffPorts, fitMapping, statusOf, statusText, suggestSteps, telemetryLevel, throttle } from "./realArm";
+import { diffPorts, fitMapping, followerPorts, statusOf, statusText, suggestSteps, summarizeProbe, telemetryLevel, throttle } from "./realArm";
 
 describe("statusOf", () => {
   it("tells when the bridge is not running", () => {
@@ -103,5 +103,40 @@ describe("đồng bộ sim <-> thật", () => {
     const picked = suggestSteps(steps, 3);
     expect(picked[0]).toBe(0);
     expect(picked.sort((a, b) => a - b)).toEqual([0, 4, 6]);
+  });
+});
+
+describe("summarizeProbe", () => {
+  const port = (device: string, volts: number | null, role: "follower" | "leader" | "unknown") => ({ device, chip: "QinHeng CH34x", volts, role });
+  it("chọn đúng cổng follower khi hai tay bị đổi chỗ", () => {
+    const s = summarizeProbe([port("COM5", 5.5, "leader"), port("COM6", 12.2, "follower")]);
+    expect(s.follower).toBe("COM6");
+    expect(s.color).toBe("teal");
+    expect(s.text).toContain("COM5: 5,5 V, leader");
+  });
+  it("không chọn khi chỉ thấy leader hoặc có hai cổng 12 V", () => {
+    const leaderOnly = summarizeProbe([port("COM5", 5.4, "leader")]);
+    expect(leaderOnly.follower).toBeNull();
+    expect(leaderOnly.text).toContain("chưa thấy follower");
+    expect(summarizeProbe([port("COM5", 12, "follower"), port("COM6", 12.1, "follower")]).follower).toBeNull();
+  });
+  it("báo khi không có cổng nào hoặc đọc lỗi", () => {
+    expect(summarizeProbe([]).text).toContain("Không thấy cổng");
+    expect(summarizeProbe([port("COM7", null, "unknown")]).text).toContain("không đọc được");
+  });
+});
+
+describe("followerPorts", () => {
+  const serial = (device: string, likely = true) => ({ device, description: device, chip: likely ? "QinHeng CH34x" : null, likely });
+  const role = (device: string, r: "follower" | "leader" | "unknown") => ({ device, chip: null, volts: null, role: r });
+  const all = [serial("COM3", false), serial("COM5"), serial("COM6")];
+  const names = (list: { device: string }[]) => list.map((p) => p.device);
+  it("chỉ còn follower khi đã nhận vai", () => {
+    expect(names(followerPorts(all, [role("COM5", "leader"), role("COM6", "follower")]))).toEqual(["COM6"]);
+  });
+  it("chưa nhận được thì bỏ Bluetooth và leader, giữ phần còn lại", () => {
+    expect(names(followerPorts(all, []))).toEqual(["COM5", "COM6"]);
+    expect(names(followerPorts(all, [role("COM5", "leader"), role("COM6", "unknown")]))).toEqual(["COM6"]);
+    expect(followerPorts(all, [role("COM5", "leader"), role("COM6", "leader")])).toEqual([]);
   });
 });

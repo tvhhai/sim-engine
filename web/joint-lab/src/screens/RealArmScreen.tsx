@@ -20,16 +20,19 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { Hand, Home, Info, Plug, PlugZap, Power, RotateCcw, Save, ShieldAlert, Usb } from "lucide-react";
+import { CircleHelp, Hand, Home, Info, Plug, PlugZap, Power, RotateCcw, Save, ScanSearch, ShieldAlert, Usb } from "lucide-react";
 import { api } from "../api";
 import { Panel } from "../components/Panel";
 import { SceneView } from "../components/LazySceneView";
+import { CameraViews } from "../components/CameraViews";
+import { ArmConfig } from "../components/ArmConfig";
+import { JogControls } from "../components/JogControls";
 import { useStudio } from "../studio/StudioContext";
-import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, fitMapping, statusOf, suggestSteps, statusText, telemetryLevel, throttle } from "../studio/realArm";
-import type { Anchor, Mapping, Measurement, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort, Touch, TouchFit, TouchHistoryRow, TouchPose } from "../studio/realArm";
+import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, fitMapping, followerPorts, statusOf, suggestSteps, summarizeProbe, statusText, telemetryLevel, throttle } from "../studio/realArm";
+import type { Anchor, Mapping, Measurement, ProbePort, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort, Touch, TouchFit, TouchHistoryRow, TouchPose } from "../studio/realArm";
 
 const POLL_MS = 100; // hỏi trạng thái 10 lần/giây
-const SEND_MS = 100; // gửi đích tối đa 10 lần/giây khi kéo thanh trượt
+const SEND_MS = 50; // gửi đích tối đa 20 lần/giây khi kéo thanh trượt (100 ms làm tay đi giật từng nấc)
 const PORTS_MS = 2000; // quét cổng USB mỗi 2 giây: cắm / rút tay là thấy ngay
 const STORAGE = "sim-studio-real-arm-v1";
 const PLAY_REASON: Record<string, string> = { done: "xong", stopped: "đã dừng", estop: "dừng khẩn", manual: "bạn kéo tay / về Home", disconnected: "ngắt kết nối", timeout: "không tới được điểm đầu" };
@@ -50,6 +53,7 @@ export default function RealArmScreen() {
     [busy, setBusy] = useState(""),
     [message, setMessage] = useState(""),
     [ports, setPorts] = useState<SerialPort[] | null>(null),
+    [probed, setProbed] = useState<ProbePort[]>([]),
     [notice, setNotice] = useState<{ color: string; text: string } | null>(null),
     [tab, setTab] = useState<string | null>("angles");
   const status = statusOf(state);
@@ -57,6 +61,23 @@ export default function RealArmScreen() {
   stateRef.current = state;
   const draggingUntil = useRef(0);
   const pending = useRef<RealJoints>({});
+
+  // Nhận follower theo điện áp (~12 V; leader ~5 V): cổng COM đổi theo lỗ USB nên không dựa vào số cổng. Chỉ đọc, không bật lực.
+  const detect = useCallback(async () => {
+    setBusy("probe");
+    try {
+      const r = await api<{ ports?: ProbePort[]; error?: string }>("/studio/real/probe");
+      if (r.error) return setNotice({ color: "red", text: r.error });
+      setProbed(r.ports ?? []);
+      const sum = summarizeProbe(r.ports ?? []);
+      if (sum.follower) setConn((c: ReturnType<typeof loadConn>) => ({ ...c, port: sum.follower as string }));
+      setNotice({ color: sum.color, text: sum.text });
+    } catch (e) {
+      setNotice({ color: "red", text: (e as Error).message });
+    } finally {
+      setBusy((b) => (b === "probe" ? "" : b));
+    }
+  }, []);
 
   // Hỏi trạng thái đều đặn, không chồng yêu cầu
   useEffect(() => {
@@ -92,7 +113,6 @@ export default function RealArmScreen() {
           if (added.length) {
             const p = added[0];
             setNotice({ color: p.likely ? "teal" : "gray", text: `Vừa cắm ${p.device}${p.chip ? ` (${p.chip})` : ""}${p.likely ? "" : ": không giống bo servo"}` });
-            if (p.likely && !s?.connected) setConn((c: ReturnType<typeof loadConn>) => ({ ...c, port: p.device }));
           }
           if (s?.connected && s.port && removed.includes(s.port)) setNotice({ color: "red", text: `Mất cổng ${s.port}: USB bị rút hoặc mất nguồn` });
           prev = r.ports;
@@ -106,6 +126,13 @@ export default function RealArmScreen() {
       clearInterval(timer);
     };
   }, []);
+
+  // Tự quét vai mỗi khi danh sách cổng bo servo đổi (lúc mở màn, cắm / rút USB): chọn follower theo điện áp, không theo thứ tự cắm
+  const servoKey = (ports ?? []).filter((p) => p.likely).map((p) => p.device).join(",");
+  const canProbe = state?.mode === "real" && !state.connected;
+  useEffect(() => {
+    if (canProbe && servoKey) void detect();
+  }, [servoKey, canProbe, detect]);
 
   // Thanh trượt theo đích của cầu nối, trừ lúc người dùng đang kéo
   useEffect(() => {
@@ -154,12 +181,13 @@ export default function RealArmScreen() {
     return () => window.removeEventListener("keydown", onKey);
   }, [estop]);
 
-  const move = (name: string, value: number) => {
+  const moveTo = (joints: RealJoints) => {
     draggingUntil.current = Date.now() + 400;
-    setDraft((d) => ({ ...d, [name]: value }));
-    pending.current[name] = value;
+    setDraft((d) => ({ ...d, ...joints }));
+    Object.assign(pending.current, joints);
     sendTarget(null);
   };
+  const move = (name: string, value: number) => moveTo({ [name]: value });
 
   const saveConn = (next: typeof conn) => {
     setConn(next);
@@ -170,8 +198,9 @@ export default function RealArmScreen() {
 
   const joints = state?.joints;
   const fake = state?.mode === "fake";
-  const portOptions = (ports ?? []).map((p) => ({ value: p.device, label: `${p.device} · ${p.chip ?? p.description}` }));
-  if (conn.port && !portOptions.some((o) => o.value === conn.port)) portOptions.push({ value: conn.port, label: `${conn.port} (không thấy)` });
+  const portOptions = followerPorts(ports ?? [], probed).map((p) => ({ value: p.device, label: `${p.device} · ${p.chip ?? p.description}` }));
+  if (state?.connected && state.port && !portOptions.some((o) => o.value === state.port)) portOptions.push({ value: state.port, label: state.port });
+  const picked = state?.connected && state.port ? state.port : portOptions.some((o) => o.value === conn.port) ? conn.port : null;
   const estopButton = (
     <Button
       fullWidth
@@ -179,7 +208,7 @@ export default function RealArmScreen() {
       className="real-estop"
       leftSection={<ShieldAlert size={20} />}
       onClick={estop}
-      disabled={state?.bridge === false}
+      disabled={state?.bridge === false || busy === "probe" || (!fake && !picked)}
       aria-keyshortcuts="Escape"
     >
       Dừng khẩn <Kbd ml="xs">Esc</Kbd>
@@ -222,12 +251,8 @@ export default function RealArmScreen() {
                 </Alert>
               )}
               {state?.bridge === false && (
-                <Alert color="gray" p="xs" title="Cầu nối chưa chạy">
-                  <Text size="xs">
-                    Cầu nối là tiến trình nối Studio với tay thật (chạy trong môi trường LeRobot). Bật trước khi kết nối. Tay thật cần nguồn
-                    và USB đã cắm; đừng chạy cùng lúc với lerobot-teleoperate (tranh cổng COM).
-                  </Text>
-                  <Group gap="xs" mt={6}>
+                <Alert color="gray" p="xs" title={<>Cầu nối chưa chạy<InfoTip icon="help" text={BRIDGE_HELP} /></>}>
+                  <Group gap="xs">
                     <Button
                       size="xs"
                       leftSection={<PlugZap size={14} />}
@@ -270,17 +295,17 @@ export default function RealArmScreen() {
               )}
               {message && (
                 <Alert color="red" p="xs" title="Cầu nối báo lỗi" withCloseButton onClose={() => setMessage("")}>
-                  {message}
+                  <div className="real-alert-text" tabIndex={0}>{message}</div>
                 </Alert>
               )}
               {state?.notice && !state.connected && (
                 <Alert color="orange" p="xs" title="Đã ngắt kết nối">
-                  {state.notice}
+                  <div className="real-alert-text" tabIndex={0}>{state.notice}</div>
                 </Alert>
               )}
               {state?.connected && state.error && (
                 <Alert color="orange" p="xs" title="Lỗi đọc / ghi động cơ">
-                  {state.error}
+                  <div className="real-alert-text" tabIndex={0}>{state.error}</div>
                 </Alert>
               )}
               <Group grow gap="xs" align="end">
@@ -288,13 +313,25 @@ export default function RealArmScreen() {
                   size="xs"
                   label="Cổng follower"
                   data={portOptions}
-                  value={fake ? null : conn.port}
+                  value={fake ? null : picked}
                   placeholder={fake ? "không dùng" : "cắm USB…"}
                   onChange={(v) => v && saveConn({ ...conn, port: v })}
                   disabled={!!state?.connected || fake}
                   allowDeselect={false}
                   comboboxProps={{ withinPortal: true }}
                 />
+                <Button
+                  size="xs"
+                  variant="light"
+                  style={{ flex: "0 0 auto" }}
+                  leftSection={<ScanSearch size={14} />}
+                  loading={busy === "probe"}
+                  disabled={!!state?.connected || fake || state?.bridge === false}
+                  onClick={() => void detect()}
+                  title="Đọc điện áp từng cổng (chỉ đọc) để chọn đúng cổng follower"
+                >
+                  Nhận tay
+                </Button>
                 <TextInput
                   size="xs"
                   label="id hiệu chuẩn"
@@ -303,6 +340,7 @@ export default function RealArmScreen() {
                   disabled={!!state?.connected}
                 />
               </Group>
+              {!fake && <ArmConfig id={conn.id} connected={!!state?.connected} tuning={state?.connected ? state.tuning : null} />}
                 {!state?.connected ? (
                   <Button
                     fullWidth
@@ -386,6 +424,7 @@ export default function RealArmScreen() {
                   </span>
                 </Tooltip>
               </Group>
+              <JogControls state={state} canMove={status.canMove && busy !== "estop"} onTarget={moveTo} />
               {REAL_JOINTS.map((j) => {
                 // Giới hạn do bridge gửi (file hiệu chuẩn của tay thật, chế độ giả lấy từ MJCF). Chưa có thì khoá thanh,
                 // không tự đoán dải (trước đây ±170° cho phép kéo khớp quay ra sau lưng).
@@ -422,6 +461,7 @@ export default function RealArmScreen() {
           </Panel>
         </div>
 
+        <div className="real-mid">
         <Panel title="Không gian 3D" badge="mô hình sim theo góc tay thật" className="real-scene-panel">
           {model && meta && state?.sim ? (
             <SceneView
@@ -442,6 +482,8 @@ export default function RealArmScreen() {
             </div>
           )}
         </Panel>
+        <CameraViews />
+        </div>
 
         <Panel title="Số liệu" className="real-table-panel">
           <Tabs value={tab} onChange={setTab} keepMounted={false} className="real-tabs">
@@ -556,12 +598,16 @@ function MotorTable({ state }: { state: RealState | null }) {
   );
 }
 
-// Biểu tượng (i): rê chuột / bấm để đọc giải thích
-function InfoTip({ text }: { text: string }) {
+const BRIDGE_HELP =
+  "Cầu nối là tiến trình nối Studio với tay thật (chạy trong môi trường LeRobot). Bật trước khi kết nối. Tay thật cần nguồn và USB đã cắm; đừng chạy cùng lúc với lerobot-teleoperate (tranh cổng COM).";
+
+// Biểu tượng (i) hoặc (?): rê chuột / bấm để đọc giải thích
+function InfoTip({ text, icon = "info" }: { text: string; icon?: "info" | "help" }) {
+  const Icon = icon === "help" ? CircleHelp : Info;
   return (
     <Tooltip label={text} multiline w={260} withArrow events={{ hover: true, focus: true, touch: true }}>
       <span tabIndex={0} aria-label="Giải thích" style={{ display: "inline-flex", verticalAlign: "middle", marginLeft: 4, cursor: "help" }}>
-        <Info size={13} />
+        <Icon size={13} />
       </span>
     </Tooltip>
   );

@@ -1,6 +1,9 @@
 """Chẩn đoán hai tay SO-101 thật (leader + follower) với LeRobot 0.7.0: python -m sim_engine.learning.check_real_arms <lệnh>
 
-Bốn lệnh:
+Năm lệnh:
+  roles
+      Nhận tay nào là follower / leader theo điện áp từng cổng (12 V / 5 V), in cổng và lệnh teleop sẵn dùng. Chỉ đọc, không bật lực.
+      Cổng COM đổi theo lỗ USB (chip CH340 không có số serial) nên chạy lệnh này mỗi lần cắm lại.
   speed  --port COM5 [--set 0] [--joints shoulder_pan ...]
       Đọc giới hạn tốc độ Goal_Velocity của từng động cơ; có --set thì ghi (khi tắt lực) rồi đọc lại. 0 = không giới hạn.
   info   --port COM5
@@ -69,6 +72,26 @@ def cmd_info(args):
         print("Gợi ý: bản 12 V nghỉ ~11,5-12,5 V; bản 7,4 V nghỉ ~6-8,4 V; leader cắm nguồn 5 V đọc ~5 V.")
     finally:
         bus.disconnect(disable_torque=False)
+
+
+def cmd_roles(args):
+    """In vai của từng cổng bo servo (đọc điện áp) và lệnh teleop với đúng cổng."""
+    from .real_bridge import probe_ports
+
+    found = probe_ports()
+    if not found:
+        print("Không thấy cổng bo servo nào (USB CH34x). Kiểm tra cáp và nguồn.")
+        return
+    for p in found:
+        volt = "không đọc được" if p["volts"] is None else f"{p['volts']:.1f} V"
+        print(f"{p['device']:<7}{volt:<16}{p['role']}" + (f"  ({p['error']})" if p.get("error") else ""))
+    follower = [p["device"] for p in found if p["role"] == "follower"]
+    leader = [p["device"] for p in found if p["role"] == "leader"]
+    if len(follower) == 1 and len(leader) == 1:
+        print(f"\nlerobot-teleoperate --robot.type=so101_follower --robot.port={follower[0]} --robot.id=my_follower "
+              f"--teleop.type=so101_leader --teleop.port={leader[0]} --teleop.id=my_leader")
+    else:
+        print("\nChưa nhận đủ một follower và một leader: kiểm tra cáp, nguồn (follower 12 V, leader 5 V) rồi chạy lại.")
 
 
 def cmd_speed(args):
@@ -230,6 +253,7 @@ def cmd_probe(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("roles", help="nhận follower / leader theo điện áp, in cổng và lệnh teleop")
     p = sub.add_parser("info", help="đọc thô một tay, không bật lực")
     p.add_argument("--port", required=True)
     p = sub.add_parser("speed", help="đọc / ghi giới hạn tốc độ Goal_Velocity (0 = không giới hạn)")
@@ -252,7 +276,7 @@ def main():
     p.add_argument("--diag-every", type=int, default=6, help="đọc điện áp/tải/cờ mỗi N vòng")
     p.add_argument("--log", default=None, help="ghi CSV, ví dụ D:/vla/real_arm/probe.csv")
     args = parser.parse_args()
-    {"info": cmd_info, "speed": cmd_speed, "ranges": cmd_ranges, "probe": cmd_probe}[args.cmd](args)
+    {"roles": cmd_roles, "info": cmd_info, "speed": cmd_speed, "ranges": cmd_ranges, "probe": cmd_probe}[args.cmd](args)
 
 
 if __name__ == "__main__":

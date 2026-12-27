@@ -225,6 +225,81 @@ def test_start_bridge_needs_lerobot_python_and_refuses_unowned(monkeypatch, brid
         api.stop_bridge()
 
 
+# --- Chạy theo phím và kẹp chạm vật ---
+@pytest.fixture
+def fake_bridge():
+    """Bridge giả, vòng nền đã dừng: test tự gọi từng nhịp nên không phụ thuộc đồng hồ máy."""
+    b = real_bridge.Bridge(fake=True)
+    b._stop.set()
+    b._thread.join(timeout=2)
+    b.connect("FAKE", "my_follower")
+    yield b
+    b.disconnect()
+
+
+def tick(b, n=1, read=None):
+    for _ in range(n):
+        b.present = read(b) if read else b.arm.read()
+        b._advance_jog(1 / real_bridge.CONTROL_HZ)
+        b.command = real_bridge.step_toward(b.command, b.target, b.max_step)
+        b._guard_grip()
+        b.arm.write(b.command)
+
+
+def test_jog_runs_evenly_faster_than_max_step_and_stops(fake_bridge, monkeypatch):
+    b = fake_bridge
+    clock = [100.0]
+    monkeypatch.setattr(real_bridge.time, "monotonic", lambda: clock[0])
+    x0 = b.command["shoulder_pan"]
+    b.jog({"shoulder_pan": 100}, seq=10)
+    steps = []
+    for _ in range(15):
+        before = b.command["shoulder_pan"]
+        tick(b)
+        steps.append(b.command["shoulder_pan"] - before)
+    assert steps[0] < 1.0 and steps[-5:] == pytest.approx([100 / 30] * 5)      # tăng tốc dần rồi đều; 3,33 độ/nhịp > max_step 2
+    b.jog({}, seq=12)
+    b.jog({"shoulder_pan": 100}, seq=11)                                       # gói cũ tới muộn không được chạy lại
+    tick(b, 3)
+    end = b.command["shoulder_pan"]
+    tick(b, 10)
+    assert b.command["shoulder_pan"] == end and end > x0 + 20
+    b.jog({"shoulder_pan": -40}, seq=13)
+    tick(b, 5)
+    clock[0] += real_bridge.JOG_TTL + 0.01                                     # trình duyệt im lặng: tự dừng
+    tick(b, 2)
+    end = b.command["shoulder_pan"]
+    tick(b, 10)
+    assert b.command["shoulder_pan"] == end
+
+
+def test_jog_blocked_arm_limits_and_estop(fake_bridge):
+    b = fake_bridge
+    stuck = dict(b.present)
+    b.jog({"shoulder_pan": 100})
+    tick(b, 60, read=lambda _: dict(stuck))                                    # tay bị vướng, không nhúc nhích
+    assert b.command["shoulder_pan"] - stuck["shoulder_pan"] <= 5 + 0.2 * 100 + 1e-6
+    with pytest.raises(ValueError):
+        b.jog({"khop_la": 1})
+    b.estop()
+    assert b.jog_want == {} and b.command == b.target == b.present
+    with pytest.raises(ValueError, match="dừng khẩn"):
+        b.jog({"shoulder_pan": 10})
+
+
+def test_grip_holds_object_without_overload_then_closes_when_released(fake_bridge):
+    b = fake_bridge
+    b.set_target({"gripper": 58})
+    tick(b, 60)
+    assert b.present["gripper"] == pytest.approx(58)
+    b.set_target({"gripper": 0})
+    blocked = lambda br: {**br.arm.read(), "gripper": max(30.0, br.arm.pos["gripper"])}     # vật dày chặn ở 30 %
+    tick(b, 60, read=blocked)
+    assert b.gripping and b.command["gripper"] == pytest.approx(30 - real_bridge.GRIP_SQUEEZE)
+    tick(b, 60)                                                                # vật tuột ra: khép nốt
+    assert not b.gripping and b.present["gripper"] == pytest.approx(0, abs=0.01)
+
+
 # --- Phát kịch bản từ mô phỏng ra tay thật ---
 def _connect(url):
     code, _ = post(url, "/connect", {"port": "FAKE", "id": "my_follower"})
@@ -495,6 +570,39 @@ def test_real_arm_config_status_export_apply(tmp_path, monkeypatch):
     assert "10" in robot.read_text() and list(robot.parent.glob("arm1.json.bak-*"))
 
 
+def test_studio_arm_config_ui(tmp_path, monkeypatch):
+    """Thẻ Kết nối: thiếu file thì tự nạp, có bản khác thì KHÔNG ghi đè, apply lưu bản cũ, export đưa về repo, id lạ và lúc đang nối bị từ chối."""
+    from sim_engine import paths
+    from sim_engine.tools import real_arm_config as rac
+
+    monkeypatch.setattr(paths, "REAL_ARM", tmp_path / "repo")
+    monkeypatch.setenv("HF_LEROBOT_HOME", str(tmp_path / "hf"))
+    connected = {"connected": False}
+    monkeypatch.setattr(api, "bridge_call", lambda *a, **k: dict(connected))
+    repo = tmp_path / "repo" / "arm1" / "calibration.json"
+    repo.parent.mkdir(parents=True)
+    repo.write_text('{"a": 1}')
+    local = tmp_path / "hf" / "calibration" / "robots" / "so_follower" / "arm1.json"
+    code = lambda: {r["name"]: r["code"] for r in api.arm_config("arm1")["items"]}["calibration.json"]
+    assert code() == "repo_only"
+    assert rac.install_missing("arm1", "ld") == ["calibration.json"] and code() == "match"
+    local.write_text('{"a": 2}')
+    assert rac.install_missing("arm1", "ld") == [] and "2" in local.read_text() and code() == "differ"
+    api.arm_config_sync({"action": "apply", "id": "arm1"})
+    assert "1" in local.read_text() and list(local.parent.glob("arm1.json.bak-*"))
+    local.write_text('{"a": 3}')
+    api.arm_config_sync({"action": "export", "id": "arm1"})
+    assert "3" in repo.read_text() and code() == "match"
+    for bad in ("../x", "a/b", ".x"):
+        with pytest.raises(ValueError):
+            api.arm_config(bad)
+    with pytest.raises(ValueError):
+        api.arm_config_sync({"action": "rm", "id": "arm1"})
+    connected["connected"] = True
+    with pytest.raises(ValueError, match="Ngắt"):
+        api.arm_config_sync({"action": "apply", "id": "arm1"})
+
+
 def test_touch_link_contact_adds_constraint(bridge_url, monkeypatch, tmp_path):
     """Đánh dấu kẹp chạm thân khớp 2: sai số = khe hở sim; fit kéo khe về gần 0 mà không bỏ điểm chạm bàn."""
     from sim_engine.studio.server import Lab
@@ -546,3 +654,38 @@ def test_touch_gap_history_and_delete(bridge_url, monkeypatch, tmp_path):
         assert len(api.touches(lab)["touches"]) == 1
     finally:
         real_units.set_mapping(saved, save=False)
+
+
+def test_arm_role_by_voltage():
+    assert real_bridge.arm_role(5.5) == "leader"
+    assert real_bridge.arm_role(12.2) == "follower"
+    assert real_bridge.arm_role(7.4) == "unknown"          # bản follower 7,4 V: không đoán, để người dùng chọn
+
+
+def test_follower_voltage_guard_rejects_leader():
+    real_bridge.check_follower_voltage("COM6", [12.2, 12.3])                 # follower: qua
+    with pytest.raises(RuntimeError, match="leader"):
+        real_bridge.check_follower_voltage("COM5", [5.4, 5.5, 5.5])
+
+
+def test_probe_ports_assigns_roles_and_survives_one_bad_port(monkeypatch):
+    ports = [{"device": "COM3", "description": "Bluetooth", "chip": None, "likely": False},
+             {"device": "COM5", "description": "CH340", "chip": "QinHeng CH34x", "likely": True},
+             {"device": "COM6", "description": "CH340", "chip": "QinHeng CH34x", "likely": True},
+             {"device": "COM7", "description": "CH340", "chip": "QinHeng CH34x", "likely": True}]
+    monkeypatch.setattr(real_bridge, "list_ports", lambda: ports)
+
+    def reader(port):
+        if port == "COM7":
+            raise OSError("cổng đang bị giữ")
+        return [5.4, 5.5] if port == "COM5" else [12.2, 12.3]
+
+    got = {p["device"]: p for p in real_bridge.probe_ports(reader=reader)}
+    assert set(got) == {"COM5", "COM6", "COM7"}                              # COM3 (Bluetooth) bỏ qua
+    assert got["COM5"]["role"] == "leader" and got["COM6"]["role"] == "follower"
+    assert got["COM7"]["volts"] is None and "giữ" in got["COM7"]["error"]
+    assert [p["device"] for p in real_bridge.probe_ports(skip=("COM6",), reader=reader)] == ["COM5", "COM7"]
+
+
+def test_probe_endpoint_is_empty_in_fake_mode(bridge_url):
+    assert api.bridge_call("/probe") == {"ports": [], "mode": "fake"}

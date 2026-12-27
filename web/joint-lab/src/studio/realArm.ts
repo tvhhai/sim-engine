@@ -16,6 +16,32 @@ export type RealJoints = Record<string, number>;
 export type Telemetry = { load: number; voltage: number; temperature: number; status: number };
 export type Tuning = Record<string, Record<string, number>>;
 export type SerialPort = { device: string; description: string; chip: string | null; likely: boolean };
+export type ProbePort = { device: string; chip: string | null; volts: number | null; role: "follower" | "leader" | "unknown"; error?: string };
+export type ProbeSummary = { follower: string | null; color: string; text: string };
+
+const ROLE_VI = { follower: "follower", leader: "leader", unknown: "chưa rõ" };
+
+/** Tóm tắt kết quả quét điện áp: chọn cổng follower khi chỉ có đúng một cổng ~12 V, còn lại thì báo để người dùng tự chọn. */
+export function summarizeProbe(ports: ProbePort[]): ProbeSummary {
+  if (!ports.length) return { follower: null, color: "gray", text: "Không thấy cổng bo servo nào (đã cắm USB và cấp nguồn chưa?)" };
+  const label = (p: ProbePort) => `${p.device}: ${p.volts == null ? "không đọc được" : `${p.volts.toFixed(1).replace(".", ",")} V, ${ROLE_VI[p.role]}`}`;
+  const all = ports.map(label).join(" · ");
+  const followers = ports.filter((p) => p.role === "follower");
+  if (followers.length === 1) return { follower: followers[0].device, color: "teal", text: `Chọn follower ${followers[0].device}. ${all}` };
+  if (followers.length > 1) return { follower: null, color: "orange", text: `Có ${followers.length} cổng ~12 V, hãy tự chọn. ${all}` };
+  if (ports.some((p) => p.role === "leader")) return { follower: null, color: "orange", text: `Chỉ thấy leader (5 V), chưa thấy follower ~12 V: kiểm tra cáp USB và nguồn 12 V. ${all}` };
+  return { follower: null, color: "orange", text: `Chưa nhận ra follower. ${all}` };
+}
+
+/** Cổng được đưa vào ô chọn follower: bỏ Bluetooth và cổng đã nhận là leader; đã nhận ra follower thì chỉ còn follower.
+ *  Chưa nhận được (chưa quét, chưa cấp nguồn, bản 7,4 V) thì giữ các cổng bo servo còn lại để vẫn chọn tay được. */
+export function followerPorts(ports: SerialPort[], probed: ProbePort[]): SerialPort[] {
+  const role = new Map(probed.map((p) => [p.device, p.role]));
+  const servo = ports.filter((p) => p.likely && role.get(p.device) !== "leader");
+  const found = servo.filter((p) => role.get(p.device) === "follower");
+  return found.length ? found : servo;
+}
+
 export type PlayInfo = {
   active?: boolean;
   phase?: "approach" | "run";
@@ -78,6 +104,7 @@ export type RealState = {
   tuning_defaults?: Tuning;
   tuning_ranges?: Record<string, [number, number]>;
   max_step_range?: [number, number];
+  gripping?: boolean; // kẹp đang khép vào vật, cầu nối giữ lực vừa phải
   sim?: { pose: Record<string, BodyPose>; ee: Vec3; ee_h_mm?: number; sim_deg: number[]; sim_grip_rad: number };
 };
 
