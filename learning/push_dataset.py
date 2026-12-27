@@ -43,7 +43,14 @@ DESCRIPTION_SMOLVLA_TRAY = """Mô phỏng MuJoCo cánh tay **SO-101**, cảnh ba
 - **Câu lệnh:** "Pick up the {{red|green|orange}} box and place it in the gray tray". Train: SmolVLA 30k bước, batch 32 (`learning/configs/smolvla_tray_front.yaml`).
 """
 
-PRESETS = {"act_tray": DESCRIPTION_ACT_TRAY, "smolvla_tray": DESCRIPTION_SMOLVLA_TRAY}
+DESCRIPTION_REAL_RED = """Demo **tay thật SO-101** (teleop bằng tay leader): gắp khối đỏ bỏ vào hộp hồng. Repo: github.com/tvhhai/sim-engine, nhánh my-work.
+
+- **{n} ván, {frames} khung, 30 khung/giây.** Đã bỏ các ván hỏng.
+- **Đầu vào:** `observation.images.wrist` (640x480, cắt 4:3 từ khung 1280x720, xem `learning/crop_camera.py`), `observation.images.front` (640x480), `observation.state` (độ, kẹp 0-100).
+- **Action:** góc khớp đích của follower theo quy ước LeRobot (độ, kẹp 0-100). **Câu lệnh:** "Put the red cube in the pink box".
+"""
+
+PRESETS = {"act_tray": DESCRIPTION_ACT_TRAY, "smolvla_tray": DESCRIPTION_SMOLVLA_TRAY, "real_red": DESCRIPTION_REAL_RED}
 
 
 def main():
@@ -54,7 +61,7 @@ def main():
     parser.add_argument("--keep", default=None, help="chỉ giữ các ván này, vd 0-49,500-549 (50 hộp + 50 bóng của bộ gộp v2); ghi đè --first")
     parser.add_argument("--private", action="store_true", help="repo riêng tư")
     parser.add_argument("--description", default=None, help="mô tả thay cho DESCRIPTION mặc định ({n} = số ván, {frames} = số khung)")
-    parser.add_argument("--preset", choices=sorted(PRESETS), default=None, help="mô tả dựng sẵn cho bộ demo khay xám (act_tray | smolvla_tray); --description ghi đè")
+    parser.add_argument("--preset", choices=sorted(PRESETS), default=None, help="mô tả dựng sẵn: khay xám trong sim (act_tray | smolvla_tray) hoặc demo tay thật (real_red); --description ghi đè")
     parser.add_argument("--dry-run", action="store_true", help="chỉ in thông tin, không đẩy")
     args = parser.parse_args()
 
@@ -96,7 +103,8 @@ def main():
           f"{'riêng tư' if args.private else 'công khai'}")
     if args.dry_run:
         return
-    ds.push_to_hub(tags=["LeRobot", "so101", "mujoco", "simulation", "pick-and-place"], license="apache-2.0",
+    origin = ["real-robot"] if args.preset == "real_red" else ["mujoco", "simulation"]
+    ds.push_to_hub(tags=["LeRobot", "so101", *origin, "pick-and-place"], license="apache-2.0",
                    private=args.private,
                    dataset_description=(args.description or PRESETS.get(args.preset) or DESCRIPTION).format(n=ds.num_episodes, frames=ds.num_frames))
     print(f"Đã đẩy: https://huggingface.co/datasets/{args.repo_id}")
