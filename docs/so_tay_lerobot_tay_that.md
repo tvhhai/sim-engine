@@ -234,12 +234,24 @@ rút camera thì số thứ tự đổi, nên mỗi lần đổi dây phải ch�
 
 Đứng ở `VLA`, dùng Python của venv LeRobot:
 
+### `roles`: nhận follower / leader theo điện áp
+
+Chạy đầu tiên mỗi lần cắm lại tay. Chỉ đọc điện áp, không bật lực. **Số COM đổi theo lỗ USB** (chip CH340 không có số serial riêng), nên đừng nhớ "COM5 là follower":
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms roles
+```
+
+In từng cổng, điện áp và vai (`follower` khoảng 12 V, `leader` khoảng 5 V), kèm lệnh `lerobot-teleoperate` đã điền đúng hai cổng. Ví dụ `COM5  5.5 V  leader`, `COM6  12.4 V  follower`. Bản follower 7,4 V (6 đến 8,4 V) không nằm trong ngưỡng nên vai ghi `unknown`: đặt biến `SIM_FOLLOWER_MIN_VOLT` thấp hơn (ví dụ 6) trước khi chạy cầu nối.
+
+**`info`: đọc thanh ghi, không bật lực** (dùng cổng vừa nhận):
+
 ```powershell
 D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms info --port COM5
 ```
 
 In mỗi động cơ: vị trí, `Min/Max_Position_Limit` trong EEPROM, **điện áp** (0,1 V), nhiệt, tải, **cờ lỗi** (`VOLT`, `OVERLOAD`,
-`CURRENT`, `TEMP`), P/I/D, gia tốc. Không bật lực, không ghi gì. Chạy cho cả leader (COM6).
+`CURRENT`, `TEMP`), P/I/D, gia tốc. Không bật lực, không ghi gì. Chạy cho cả leader.
 
 Tham số duy nhất `--port`: cổng COM của tay cần đọc. Cột `Goal_Velocity` là giới hạn tốc độ (0 = không giới hạn), xem lệnh `speed` dưới đây.
 
@@ -372,10 +384,13 @@ Ghi lại kết quả `ranges` và `probe` (file CSV) vào mục 9 rồi mới c
 lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ front: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=<hf_user>/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false
 ```
 
-Hai camera (cổ tay + góc rộng; thay `1`, `2` bằng số `lerobot-find-cameras` in ra):
+Hai camera (cổ tay + góc rộng), đứng ở thư mục `VLA`. Trên máy này camera cổ tay ở 640×480 chỉ trả một góc cắt lệch của cảm biến nên phải chạy qua
+`learning/lerobot_cli.py` với `type: opencv_crop` (lấy khung 1280×720, cắt 4:3 quanh khe ngàm, giống ảnh trên Studio; lúc chạy policy cũng dùng
+`lerobot_cli rollout` với đúng khai báo này). Cổng và số camera dưới đây đo ngày 2026-12-27 (follower `COM6`, leader `COM5`, cổ tay `2`, góc rộng `1`);
+cắm lại thì kiểm bằng `check_real_arms roles` và nút **Quét lại** của Studio. Trước khi chạy: bấm **Ngắt** và **Tắt camera** trên Studio.
 
 ```powershell
-lerobot-record --robot.type=so101_follower --robot.port=COM5 --robot.id=my_follower --robot.cameras="{ wrist: {type: opencv, index_or_path: 1, width: 640, height: 480, fps: 30}, front: {type: opencv, index_or_path: 2, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM6 --teleop.id=my_leader --dataset.repo_id=local/so101_real_test --dataset.root=D:/vla/datasets/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false --dataset.no_stamp=true
+python -m sim_engine.learning.lerobot_cli record --robot.type=so101_follower --robot.port=COM6 --robot.id=my_follower --robot.cameras="{ wrist: {type: opencv_crop, index_or_path: 2, width: 640, height: 480, fps: 30}, front: {type: opencv, index_or_path: 1, width: 640, height: 480, fps: 30}}" --teleop.type=so101_leader --teleop.port=COM5 --teleop.id=my_leader --dataset.repo_id=local/so101_real_test --dataset.root=D:/vla/datasets/so101_real_test --dataset.num_episodes=5 --dataset.single_task="Pick the ball and put it in the bowl" --dataset.push_to_hub=false --dataset.no_stamp=true
 ```
 
 `--dataset.root` đặt dataset ở ổ D (không vào OneDrive); `--dataset.no_stamp=true` giữ nguyên tên, không gắn ngày giờ.
@@ -474,9 +489,7 @@ Mô-men khi quá tải, Trễ phản hồi. Chỗ chưa biết số mặc địn
 
 > **Đã đo ngày 2026-12-11** (mục 7c, 9): chiều và độ lệch sim → thật lấy từ `real_arm/my_follower/mapping.json`. Lần đầu trên tay mới hoặc sau khi đổi bàn: tốc độ 10-25 %, vùng làm việc trống; nếu bảng kế hoạch báo bị kẹp nhiều thì bảng quy đổi chưa khớp, đo lại (mục 7c) trước khi chạy.
 
-Cắm USB của follower: Studio quét cổng mỗi 2 giây (qua cầu nối, chỉ liệt kê, không mở cổng), báo "Vừa cắm COM5 (QinHeng CH34x)" và tự
-chọn cổng đó. Leader và follower dùng cùng loại chip nên **cắm từng tay một** để biết cổng nào là follower. Đang nối mà cổng biến mất
-thì báo "Mất cổng ...: USB bị rút hoặc mất nguồn". Nhập id hiệu chuẩn (`my_follower`) → **Kết nối tay thật**.
+Chọn cổng follower: nút **Nhận tay** đọc điện áp từng cổng (chỉ đọc, không bật lực) rồi điền cổng ~12 V vào ô; Studio tự chạy nó khi mở màn và khi cắm / rút USB; ô cổng chỉ còn follower (ẩn Bluetooth và leader). Đừng dựa vào số cổng vì COM đổi theo lỗ USB. Kết nối cũng **từ chối** cổng đọc dưới 9 V (báo "giống tay leader") để không áp hiệu chuẩn follower lên leader rồi bật lực; bản follower 7,4 V thì đặt `SIM_FOLLOWER_MIN_VOLT` thấp hơn trước khi mở cầu nối. Studio còn quét cổng mỗi 2 giây (chỉ liệt kê, không mở cổng), báo "Vừa cắm COMx" và "Mất cổng ...: USB bị rút hoặc mất nguồn" khi đang nối. Nhập id hiệu chuẩn (`my_follower`) → **Kết nối tay thật**.
 
 | Tham số cầu nối | Mặc định | Nghĩa |
 |---|---|---|
@@ -494,6 +507,8 @@ Giới hạn thanh trượt lấy từ **file hiệu chuẩn của tay** (nửa 
 | Về Home | Đi về **tư thế lúc kết nối** (không đoán góc home của tay thật) |
 | Giữ nguyên | Đích = vị trí hiện tại, vẫn giữ lực |
 | Thanh trượt | Đặt góc đích từng khớp (đơn vị LeRobot: độ, kẹp 0-100). Tay đi tới đó tối đa `--max-step` độ mỗi nhịp (mặc định 2 = 60 độ/giây) |
+| Điều khiển bằng phím | A/D xoay đế, W/S vai, ↑/↓ khuỷu, R/F gập cổ tay, Q/E xoay cổ tay, Z/X khép / mở kẹp dần, Space đóng / mở hết kẹp. Giữ phím để chạy ở 40 / 80 / 100 độ mỗi giây (không qua giới hạn tốc độ ở thẻ Tinh chỉnh), nhả phím hoặc rời cửa sổ thì dừng; cầu nối mất tín hiệu 0,35 giây cũng tự dừng. Tay bị vướng thì lệnh đi trước tối đa 13-25° tuỳ tốc độ. Tắt sẵn khi mở màn, khoá lúc đang phát kịch bản; Esc luôn là dừng khẩn |
+| Kẹp chạm vật | Khép mà đứng yên khoảng 0,3 giây thì cầu nối coi là chạm vật và chỉ ép quá vị trí đó 3 % (ước tính ~22 % tải) thay vì ép tới quá tải; vật tuột ra thì khép tiếp. Áp dụng cho phím, thanh trượt và kịch bản. Vật trơn hoặc nặng bị tuột thì tăng GRIP_SQUEEZE trong real_bridge.py. Chưa đo trên tay thật |
 | Ngắt | Tắt lực và đóng cổng |
 
 Cột phải có ba thẻ:
@@ -545,12 +560,12 @@ Mục tiêu: cùng một góc khớp thì sim và tay thật ở cùng tư thế
 5. **Theo dõi bảng lịch sử**: mỗi bảng đã lưu được đánh giá lại trên **cùng tập điểm**, ghi RMS và sai số lớn nhất (mm); chỉ giữ 3 bản gần nhất. Bản nào sát nhất thì "Dùng lại". Nếu bảng mới tệ hơn bảng cũ, thường do một điểm đánh dấu sai.
 6. **Kiểm chéo**: thẻ Đối chiếu (bước chưa dùng để khớp) và nút **Vị trí nghỉ (Lab)**; tay thật phải ở gần tư thế nghỉ của sim.
 
-Kết quả hiện tại (2026-12-11, `real_arm/my_follower/mapping.json`): `offset_deg` = [0, +3,03, −9,11, −2,74, 0] (xoay đế, vai, khuỷu, cổ tay gập, xoay cổ tay), kẹp mở thật 58 % ↔ lệnh mở của sim. Sai số 4 điểm bàn + 2 điểm chạm khớp 2: RMS 0,97 mm, lớn nhất 1,5 mm (bảng mặc định lệch 2,6 / 10,9 / 17,3 mm). Dữ liệu đánh dấu gốc lưu ở `real_arm/my_follower/touch_log_2026-12-11.jsonl`.
+Kết quả hiện tại (2026-12-11, xoay cổ tay sửa 2026-12-27, `real_arm/my_follower/mapping.json`): `offset_deg` = [0, +3,03, −9,11, −2,74, +24,48] (xoay đế, vai, khuỷu, cổ tay gập, xoay cổ tay), kẹp mở thật 58 % ↔ lệnh mở của sim. Sai số 4 điểm bàn + 2 điểm chạm khớp 2: RMS 0,97 mm, lớn nhất 1,5 mm (bảng mặc định lệch 2,6 / 10,9 / 17,3 mm). Dữ liệu đánh dấu gốc lưu ở `real_arm/my_follower/touch_log_2026-12-11.jsonl`.
 
 Giới hạn đã biết:
 - Kẹp sim chạm giới hạn khớp ở khoảng 82 %, tay thật mở tiếp tới 100 %: chấp nhận, vì trên 82 % không dùng khi gắp.
 - Tư thế nghỉ sim đặt khuỷu 85,1° (`config.HOME_QPOS_RAD`), vì cầu nối chặn khuỷu thật ở 94,2°; đặt cao hơn thì nút Vị trí nghỉ bị kẹp và lệch 3-4° so với sim.
-- Chưa có mốc đo cho xoay đế, xoay cổ tay, đầu khép của kẹp và sai số theo phương ngang.
+- Xoay cổ tay chỉ canh bằng mắt (kẹp thẳng ở tư thế nghỉ, 2026-12-27). Khớp này quay cả vòng nên không có chặn cơ khí để kiểm, và chạm bàn không phát hiện được nó lệch. Chưa có mốc đo cho xoay đế, đầu khép của kẹp và sai số theo phương ngang.
 
 ## 8. Thứ tự làm: lệnh từ đầu đến cuối
 
@@ -595,6 +610,12 @@ $env:PYTHONUTF8 = "1"
 
 ```powershell
 lerobot-find-port
+```
+
+Hoặc cắm cả hai rồi nhận vai theo điện áp (không phụ thuộc lỗ USB):
+
+```powershell
+D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms roles
 ```
 
 **4. Kiểm từng tay** (đủ 6 động cơ, điện áp đúng, không cờ lỗi; không bật lực):
@@ -662,20 +683,10 @@ python -m sim_engine.tools.real_arm_config export
 **Khi mở lại:**
 
 1. Cắm nguồn tay trước, USB sau. Cổng COM đổi khi cắm sang lỗ khác; Studio báo "Vừa cắm COMx" và tự chọn.
-2. Mở Studio → Tay thật → **Bật cầu nối (tay thật)** → **Kết nối tay thật** (id `my_follower`). Không chạy `lerobot-teleoperate` hay `check_real_arms` cùng lúc (chung cổng COM).
-3. Kiểm hiệu chuẩn trên máy còn khớp repo (hai file phải `khớp`; báo `KHÁC NHAU` thì không ghi đè, xem mục 3b):
-
-```powershell
-python -m sim_engine.tools.real_arm_config status
-```
-
-4. Kiểm `Goal_Velocity` còn 0 sau khi tắt nguồn (thanh ghi này nằm trong RAM động cơ nên có thể về 100, khi đó tay đi chậm khoảng 9°/s). Chưa từng kiểm. Đóng Studio / cầu nối trước vì chung cổng; nếu thấy 100 thì ghi lại 0 (tắt lực khi ghi, xem mục 5):
-
-```powershell
-D:\vla\venv-lerobot\Scripts\python.exe -m sim_engine.learning.check_real_arms speed --port COM5
-```
-
-5. Bấm **Vị trí nghỉ (Lab)** một lần: khuỷu sim nghỉ ở 85,1° nên khuỷu thật kỳ vọng khoảng 94,2° (chạm giới hạn cầu nối). Lệch hơn 2° thì đo lại ở mục 7c.
+2. Bấm đúp `sim-engine/open_studio.cmd` → Tay thật → **Bật cầu nối (tay thật)** → **Kết nối tay thật** (id `my_follower`). Không chạy `lerobot-teleoperate` hay `check_real_arms` cùng lúc (chung cổng COM).
+3. Dòng cấu hình tay ở thẻ Kết nối: xanh là đã nạp đủ. Máy thiếu hiệu chuẩn thì Studio tự nạp từ repo khi kết nối; bản trên máy khác bản trong repo thì Studio không ghi đè mà hỏi chọn bản nào. Bảng quy đổi và tinh chỉnh động cơ luôn tự nạp.
+4. Nếu có cảnh báo màu cam về giới hạn tốc độ (Goal_Velocity khác 0), đặt lại 0 ở thẻ Tinh chỉnh khi đã tắt lực.
+5. Bấm **Vị trí nghỉ (Lab)** một lần: khuỷu sim nghỉ ở 85,1° nên khuỷu thật kỳ vọng khoảng 94,2° (chạm giới hạn cầu nối). Lệch hơn 2° thì đo lại ở mục 7c. Nhìn kẹp ở vị trí nghỉ: phải thẳng như sim, cột Thật của xoay cổ tay khoảng −24,5°. Số đúng mà kẹp xoay lệch là trượt cơ khí: siết ốc trước, rồi mới sửa độ lệch.
 6. `tuning.json` chưa có nên P/I/D là mặc định (16 / 0 / 32): khuỷu tụt khoảng 3° khi mở ra là do P thấp. Muốn thử P khuỷu 24-32: tắt lực, ghi, bật lực (mục 7b), rồi đo lại bước nhảy khuỷu và ghi vào mục 9.
 
 ## 9. Nhật ký đo trên tay thật
@@ -691,4 +702,5 @@ Ghi vào bản md (`docs/so_tay_lerobot_tay_that.md` mục 9), rồi cập nhậ
 | 2026-12-11 | Thêm 2 điểm "Kẹp chạm khớp 2" (seed 2, hộp 4 cm, bước 4) | Bảng 5 ràng buộc (đang dùng) `offset_deg` [0, 3,03, −9,11, −2,74, 0]: RMS 0,97 mm, lớn nhất 1,5 mm. Bảng 4 điểm để hở 5,9 mm ở điểm này |
 | 2026-12-11 | Kẹp | Lệnh mở sim 1,2 rad khớp thật 58 %; trên 82 % sim chạm giới hạn khớp còn thật mở tiếp (chấp nhận) |
 | 2026-12-11 | Tư thế nghỉ | Thật −91,6 / 89,3 / 51,5° so với sim −91,7 / 88,8 / 51,6°. Cầu nối kẹp khuỷu thật ở 94,2°; hạ khuỷu nghỉ của sim xuống 85,1° cho khớp |
-| Chưa đo | Xoay đế, xoay cổ tay, đầu khép của kẹp, sai số theo phương ngang; `Goal_Velocity` có mất sau khi tắt nguồn tay không; P khuỷu 24-32 | |
+| 2026-12-27 | Xoay cổ tay lệch so với sim (ảnh chụp + canh kẹp thẳng bằng tay khi tắt lực) | Kẹp thẳng thì động cơ báo −24,48°; đặt độ lệch xoay cổ tay 0 → +24,48. Chưa rõ sai từ lúc hiệu chuẩn hay do trượt cơ khí sau 2026-12-11 |
+| Chưa đo | Xoay đế, đầu khép của kẹp, sai số theo phương ngang; `Goal_Velocity` có mất sau khi tắt nguồn tay không; P khuỷu 24-32 | |

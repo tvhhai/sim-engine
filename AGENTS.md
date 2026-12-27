@@ -1,7 +1,7 @@
 # sim-engine: hướng dẫn cho agent
 
-Mô phỏng MuJoCo cánh tay SO-101 gắp vật bỏ vào bát. Fork của `RajatDandekar/sim-engine`. Làm việc trên nhánh `my-work`, giữ `main` giống
-upstream. Người dùng nói tiếng Việt: trả lời, comment và docstring viết tiếng Việt; tên biến, commit message viết tiếng Anh.
+Mô phỏng MuJoCo cánh tay SO-101 gắp vật bỏ vào bát. Khởi đầu từ `RajatDandekar/sim-engine`, nay là repo riêng: làm việc trên `main`, không lấy cập nhật
+từ bản gốc. Người dùng nói tiếng Việt: trả lời, comment và docstring viết tiếng Việt; tên biến, commit message viết tiếng Anh.
 
 ## Chạy và kiểm tra
 
@@ -69,7 +69,7 @@ Chạy song song nhiều phần ghi demo / DAgger: phần k dùng `--seed-start 
   `web/joint-lab/src/studio/scene.ts`.
 - Nhiều agent có thể sửa cùng lúc: trước khi commit xem `git diff`, chỉ stage phần của mình (lọc hunk), không commit bản build lẫn việc dở
   của người khác.
-- Commit nhỏ theo từng tính năng, push lên `my-work`. Không thêm dòng Co-Authored-By.
+- Commit nhỏ theo từng tính năng, push lên `main`. Không thêm dòng Co-Authored-By.
 - Tài liệu và báo cáo có hai bản: `docs/<tên>.md` là bản gốc cho agent, `web/joint-lab/src/reports/<tên>.tsx` là trang TSX viết tay cho người đọc
   (không còn HTML riêng, không nhúng iframe: Studio dựng thẳng thành trang, cuộn cùng vùng chính). Đăng ký trang trong `reports/index.ts` (khoá theo
   tên file md); khung chung (mục lục, copy lệnh) ở `reports/ReportPage.tsx`, kiểu dáng ở `studio/report.css`. Sửa md trước, cập nhật TSX **trong cùng lượt**;

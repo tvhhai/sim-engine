@@ -25,7 +25,7 @@ Không có `mapping.json` thì dùng mặc định trong `config.py` (dấu +1, 
    python -m sim_engine.tools.real_arm_config apply --dry-run
    python -m sim_engine.tools.real_arm_config apply
    ```
-   `apply` chép `calibration.json` (và `leader_calibration.json`) vào chỗ LeRobot đọc; nếu máy đã có bản khác, bản cũ được lưu thành `*.bak-<giờ>`. Id khác mặc định: `--id`, `--leader-id` (hoặc đặt biến `SIM_REAL_ARM_ID`).
+   Studio cũng tự làm bước này khi kết nối tay nếu máy chưa có file (thẻ Kết nối, dòng cấu hình tay). `apply` chép `calibration.json` (và `leader_calibration.json`) vào chỗ LeRobot đọc; nếu máy đã có bản khác, bản cũ được lưu thành `*.bak-<giờ>`. Id khác mặc định: `--id`, `--leader-id` (hoặc đặt biến `SIM_REAL_ARM_ID`).
 3. Chạy `status` lần nữa: mọi dòng phải là "khớp" hoặc "có trong repo (dùng thẳng)".
 4. Mở Studio, màn Tay thật, "Bật cầu nối" rồi kết nối. Kiểm:
    - tab Đối chiếu hiện đúng bảng quy đổi trong `mapping.json`;

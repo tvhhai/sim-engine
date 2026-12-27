@@ -1,17 +1,17 @@
 # SO-101 Sim Studio
 
-Mô phỏng MuJoCo cánh tay **SO-101** gắp hộp / bóng bỏ vào bát, kèm **Sim Studio** để đặt cảnh, chạy thử và xem lại từng bước,
-và policy viết tay dùng làm "chuyên gia" sinh dữ liệu cho bước huấn luyện AI (LeRobot) tiếp theo.
+Mô phỏng MuJoCo cánh tay **SO-101** gắp hộp / bóng bỏ vào bát, **Sim Studio** để đặt cảnh, chạy thử, xem lại từng bước và nối với tay
+thật, policy viết tay làm "chuyên gia" sinh dữ liệu, và quy trình huấn luyện policy bằng LeRobot (mô phỏng lẫn tay thật).
 
-Fork từ [RajatDandekar/sim-engine](https://github.com/RajatDandekar/sim-engine) (bản bootcamp gốc, README gốc lưu ở
-[`docs/upstream_README.md`](docs/upstream_README.md)). Nhánh làm việc: **`my-work`**.
+Dự án khởi đầu từ bản bootcamp [RajatDandekar/sim-engine](https://github.com/RajatDandekar/sim-engine) (README gốc lưu ở
+[`docs/upstream_README.md`](docs/upstream_README.md)), nay phát triển độc lập, không đồng bộ lại với bản đó. Nhánh chính: **`main`**.
 
 ![Replay: seed 1019, bóng 3 cm, đang mang bóng sau khi nhấc lên rồi kéo về](docs/image/studio/replay.png)
 
 ## Sim Studio
 
 ```bash
-git clone -b my-work https://github.com/tvhhai/sim-engine.git
+git clone https://github.com/tvhhai/sim-engine.git
 cd sim-engine && pip install -e .[test]      # Python 3.12+, MuJoCo 4.0.1+
 cd .. && python -m sim_engine.studio          # mở http://127.0.0.1:8765
 ```
@@ -21,7 +21,10 @@ cd .. && python -m sim_engine.studio          # mở http://127.0.0.1:8765
 | **Replay** | Xem từng bước mọi ván đã ghi: 3D (WebGL), camera cổ tay, nhìn từ trên / từ cạnh, timeline theo phase, bảng log, chẩn đoán kẹp và tiếp xúc (đỏ = chạm vật, tím = chạm bàn, hồng = chạm bát). Nút seed trước / sau; nhớ nguồn, seed, bước, tốc độ, bám tay |
 | **Lab** | Đặt tới 5 hộp / bóng (2-4 cm, mặc định 4 cm), bát (cỡ, màu), tư thế tay; chạy mô phỏng thật và mở kết quả trong Replay |
 | **Lịch sử chạy** | Các lần chạy Lab đã lưu: lọc, đánh dấu, ghi chú, so sánh, nạp lại cảnh |
+| **Tay thật** | Nối follower SO-101 qua cầu nối LeRobot: cấu hình, điều khiển từng khớp, đối chiếu với sim, xem camera cổ tay và camera trước |
 | **Hướng dẫn** | Tài liệu tiếng Việt trong `docs/` |
+
+Trên Windows có thể bấm đúp `open_studio.cmd`.
 
 ![Lab: đặt cảnh trên mặt bàn, vùng gắp xanh, cấu hình vật và bát](docs/image/studio/lab.png)
 
@@ -52,6 +55,17 @@ vùng hỗn hợp gắp được 12/14 ở cả bốn bộ. Gần như mọi see
 phương thẳng đứng nên hai hàm ôm vật yếu. Hộp 4 cm chịu thiệt nhất ở đó vì gần bằng độ mở tối đa của kẹp.
 Theo cỡ hộp (45 seed): 2 cm 44, 3 cm 45, 3,5 cm 45, 4 cm 43, 4,5 cm 35, 5 cm 24, nên Lab giới hạn vật 2-4 cm.
 
+## Tay thật SO-101
+
+Toàn bộ các bước (nối cổng, hiệu chuẩn, teleop, ghi demo, train) nằm trong [`docs/so_tay_lerobot_tay_that.md`](docs/so_tay_lerobot_tay_that.md);
+cấu hình tay dùng chung giữa các máy ở [`real_arm/`](real_arm/README.md). Cần venv riêng có LeRobot 0.7.0.
+
+- `learning/real_bridge.py`: cầu nối Studio <-> follower, chỉ nghe ở 127.0.0.1.
+- `learning/camera_server.py`: phát hình hai camera cho Studio, cắt khung 16:9 của camera cổ tay cho đỡ lệch tâm.
+- `python -m sim_engine.learning.lerobot_cli record|teleoperate|rollout ...`: lệnh LeRobot có thêm camera `opencv_crop` (cùng cách cắt).
+
+Cầu nối, teleop và ghi demo dùng chung cổng COM nên chỉ chạy một thứ một lúc.
+
 ## Công cụ
 
 ```bash
@@ -81,12 +95,21 @@ giữ danh sách seed theo dõi; seed hỏng mới tự được thêm vào.
 | `web/joint-lab/` | Mã nguồn giao diện Studio (React, Mantine, Three.js) |
 | `static/studio/` | Bản build của `web/joint-lab` (sinh ra, không sửa tay) |
 | `static/replay/` | Trang replay canvas, Studio nhúng lại |
+| `learning/` | Ghi demo, train, chấm, đẩy dataset; cầu nối tay thật và camera |
+| `real_arm/` | Cấu hình và hiệu chuẩn tay thật dùng chung giữa các máy |
 | `app.py`, `ui/` | Giao diện OpenCV của bản gốc |
 | `results/` | Dữ liệu sinh ra có commit (quét vùng, seed replay, seed theo dõi) |
 | `docs/` | Hướng dẫn tiếng Việt, hình, README gốc |
 
-## Hướng tiếp theo: policy học (AI)
+## Policy học (AI)
 
-Dùng policy viết tay làm chuyên gia: chỉ giữ ván thành công, ghi thành LeRobotDataset (camera trước + cổ tay, góc khớp, action), train
-ACT rồi SmolVLA bằng LeRobot, đánh giá trên cùng bộ seed. Mã sẽ đặt ở `learning/`, dữ liệu ở `datasets/`, checkpoint ở `outputs/train/`
-(hai thư mục sau không commit). Lộ trình, thư mục, gặp lỗi thì làm gì, từ điển: [`docs/nhat_ky_thi_nghiem.md`](docs/nhat_ky_thi_nghiem.md). Quy ước cho agent: [`AGENTS.md`](AGENTS.md).
+Mã ở [`learning/`](learning/); dữ liệu và checkpoint không commit.
+
+- **Mô phỏng:** policy viết tay ghi LeRobotDataset (chỉ giữ ván thành công), train ACT / Diffusion / SmolVLA, chấm trên 774 seed.
+  Kết quả và kết luận: [`docs/nhat_ky_thi_nghiem.md`](docs/nhat_ky_thi_nghiem.md).
+- **Tay thật:** gắp khối đỏ bỏ vào hộp hồng, 53 ván teleop:
+  [so101_red_cube_real](https://huggingface.co/datasets/tvhhai/so101_red_cube_real) (bản gốc) và
+  [so101_red_cube_real_trim](https://huggingface.co/datasets/tvhhai/so101_red_cube_real_trim) (cắt đoạn đứng yên đầu và cuối ván).
+  Model ACT đang train, chưa thử trên tay thật.
+
+Quy ước cho agent: [`AGENTS.md`](AGENTS.md).
