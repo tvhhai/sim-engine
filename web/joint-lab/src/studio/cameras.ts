@@ -18,3 +18,14 @@ export function pickCameras(devices: CameraDevice[], saved: Partial<CameraChoice
   }
   return choice;
 }
+
+export const CAMERA_STORAGE = "sim-studio-cameras-v1";
+
+/** Lựa chọn camera đã lưu ở khung Camera (chạy model dùng đúng hai số này). */
+export function savedCameras(): Partial<CameraChoice> & { on?: boolean } {
+  try {
+    return JSON.parse(localStorage.getItem(CAMERA_STORAGE) || "{}");
+  } catch {
+    return {};
+  }
+}

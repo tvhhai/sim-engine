@@ -17,6 +17,7 @@ import mujoco
 
 from .. import config, paths, real_units
 from ..tools import real_arm_config
+from . import rollout
 from .store import render_full_replay
 
 
@@ -253,6 +254,53 @@ def _stop_bridge_on_exit():
             stop_bridge()
         except (ValueError, OSError):
             pass
+
+
+# --- Chạy model ACT trên tay thật (studio/rollout.py) ---
+ROLLOUT_BLOCKS = "Model đang chạy trên tay: bấm Dừng trước"
+
+
+def release_cameras():
+    """Tắt máy chủ camera do Studio mở để rollout mở được camera."""
+    proc = _camera_proc["proc"]
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    _camera_proc["proc"] = None
+
+
+def start_rollout(body):
+    """POST /studio/real/rollout/start: nhả cổng COM và camera rồi mới chạy. Tay đang giữ lực ngoài tư thế nghỉ thì từ chối."""
+    state = bridge_call("/state", timeout=1.0)
+    fake = state.get("mode") == "fake"
+    request = rollout.parse_request(body, fake)
+    robot_id = _arm_id(body.get("id"))
+    if rollout.running():
+        raise ValueError(ROLLOUT_BLOCKS)
+    if state.get("connected"):
+        check = safe_off_check(state)      # ngắt = tắt lực: chỉ tự ngắt khi tay không thể rơi
+        if state.get("torque") and not check["ok"]:
+            raise ValueError(check["reason"] + " (chạy model cần ngắt kết nối, tức tắt lực)")
+        if bridge_call("/disconnect", {}, timeout=5.0).get("connected"):
+            raise ValueError("Không ngắt được kết nối tay, bấm Ngắt rồi thử lại")
+    if not fake:
+        release_cameras()
+        real_arm_config.install_missing(robot_id, LEADER_ID)
+    rollout.start(request, robot_id, fake)
+    return rollout.status()
+
+
+@atexit.register
+def _stop_rollout_on_exit():
+    rollout.stop()
+    deadline = time.monotonic() + 8
+    while rollout.running() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    rollout.kill()
 
 
 # --- Phát kịch bản từ mô phỏng ra tay thật ---
@@ -666,6 +714,7 @@ def handle_real_state(lab):
     state["can_start"] = Path(config.REAL_BRIDGE_PYTHON).is_file()   # có Python LeRobot để bật cầu nối
     if state.get("connected"):
         state["safe_off"] = safe_off_check(state)                    # tắt lực an toàn chỉ khi tay ở tư thế nghỉ
+    state["rollout_running"] = rollout.running()
     return state
 
 
@@ -678,7 +727,13 @@ def handle_get(handler, lab, path, query):
     if path == "/studio/real/ports":                 # cổng USB đang cắm (cầu nối liệt kê vì venv Studio không có pyserial)
         handler._send(json.dumps(bridge_call("/ports", timeout=1.5), ensure_ascii=False))
         return True
+    if path == "/studio/real/rollout":
+        handler._send(json.dumps(rollout.status(), ensure_ascii=False))
+        return True
     if path == "/studio/real/probe":                 # nhận follower / leader theo điện áp (chỉ đọc); mở từng cổng nên cho 10 giây
+        if rollout.running():
+            handler._send(json.dumps({"error": ROLLOUT_BLOCKS}, ensure_ascii=False))
+            return True
         handler._send(json.dumps(bridge_call("/probe", timeout=10), ensure_ascii=False))
         return True
     if path == "/studio/docs" or path.startswith("/studio/docs/"):
@@ -758,6 +813,8 @@ def handle_post(handler, lab):
         if len(parts) == 4 and parts[1:3] == ["studio", "real"] and parts[3] in REAL_COMMANDS:
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")
+            if parts[3] == "connect" and rollout.running():
+                raise ValueError(ROLLOUT_BLOCKS)
             if parts[3] == "connect" and body.get("port") != "FAKE":   # máy chưa có hiệu chuẩn thì tự nạp từ repo (không ghi đè)
                 real_arm_config.install_missing(_arm_id(body.get("id")), LEADER_ID)
             # connect có thể chậm (mở cổng, ghi hiệu chuẩn); lệnh khác phải nhanh
@@ -786,7 +843,17 @@ def handle_post(handler, lab):
                 raise ValueError("Nội dung phải là object")
             result = play_seed(store, body)
         elif parts[1:] == ["studio", "real", "cameras", "start"]:
+            if rollout.running():
+                raise ValueError(ROLLOUT_BLOCKS)
             result = start_cameras()
+        elif len(parts) == 5 and parts[1:4] == ["studio", "real", "rollout"] and parts[4] in ("start", "stop", "kill"):
+            if not isinstance(body, dict):
+                raise ValueError("Nội dung phải là object")
+            if parts[4] == "start":
+                result = start_rollout(body)
+            else:
+                (rollout.stop if parts[4] == "stop" else rollout.kill)()
+                result = rollout.status()
         elif len(parts) == 5 and parts[1:4] == ["studio", "real", "bridge"] and parts[4] in ("start", "stop"):
             if not isinstance(body, dict):
                 raise ValueError("Nội dung phải là object")

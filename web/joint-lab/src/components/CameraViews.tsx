@@ -4,18 +4,9 @@ import { Alert, Button, Group, Select, Text } from "@mantine/core";
 import { ArrowLeftRight, Video, VideoOff } from "lucide-react";
 import { api } from "../api";
 import { Panel } from "./Panel";
-import { CAMERA_SLOTS, pickCameras, type CameraChoice, type CameraDevice } from "../studio/cameras";
+import { CAMERA_SLOTS, CAMERA_STORAGE, pickCameras, savedCameras as load, type CameraChoice, type CameraDevice } from "../studio/cameras";
 
-const STORAGE = "sim-studio-cameras-v1";
 const CAMERA_URL = "http://127.0.0.1:8782"; // config.REAL_CAMERA_PORT
-
-function load(): Partial<CameraChoice> & { on?: boolean } {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE) || "{}");
-  } catch {
-    return {};
-  }
-}
 
 function CameraFrame({ index, label, attempt }: { index: string; label: string; attempt: number }) {
   const [failed, setFailed] = useState(false);
@@ -57,7 +48,8 @@ async function listCameras(): Promise<CameraDevice[]> {
   return (result.cameras ?? []).map((c) => ({ deviceId: String(c.index), label: `Camera ${c.index} · ${c.width}×${c.height}` }));
 }
 
-export function CameraViews() {
+/** `suspended`: model đang giữ camera, ngừng xem rồi tự quét lại khi nó xong. */
+export function CameraViews({ suspended = false }: { suspended?: boolean }) {
   const [on, setOn] = useState(() => !!load().on),
     [devices, setDevices] = useState<CameraDevice[]>([]),
     [choice, setChoice] = useState<CameraChoice>({ wrist: "", front: "" }),
@@ -66,7 +58,7 @@ export function CameraViews() {
   const save = (next: CameraChoice, isOn: boolean) => {
     setChoice(next);
     try {
-      localStorage.setItem(STORAGE, JSON.stringify({ ...next, on: isOn }));
+      localStorage.setItem(CAMERA_STORAGE, JSON.stringify({ ...next, on: isOn }));
     } catch {}
   };
 
@@ -88,13 +80,13 @@ export function CameraViews() {
   }, []);
 
   useEffect(() => {
-    if (on) void scan();
-  }, [on, scan]);
+    if (on && !suspended) void scan();
+  }, [on, suspended, scan]);
 
   const toggle = () => {
     setOn(!on);
     try {
-      localStorage.setItem(STORAGE, JSON.stringify({ ...load(), on: !on }));
+      localStorage.setItem(CAMERA_STORAGE, JSON.stringify({ ...load(), on: !on }));
     } catch {}
   };
 
@@ -110,7 +102,7 @@ export function CameraViews() {
             </Button>
           )}
           {on && (
-            <Button size="compact-xs" variant="subtle" color="gray" loading={scanning} onClick={() => void scan()}>
+            <Button size="compact-xs" variant="subtle" color="gray" loading={scanning} disabled={suspended} onClick={() => void scan()}>
               Quét lại
             </Button>
           )}
@@ -120,8 +112,9 @@ export function CameraViews() {
         </Group>
       }
     >
-      {on && error && <Alert color="orange" p="xs" m="xs">{error}</Alert>}
-      {on && (
+      {on && suspended && <Text size="xs" c="dimmed" p="xs">Model đang dùng camera.</Text>}
+      {on && !suspended && error && <Alert color="orange" p="xs" m="xs">{error}</Alert>}
+      {on && !suspended && (
         <div className="real-cam-grid">
           {CAMERA_SLOTS.map(({ slot, label }) => (
             <div key={slot}>

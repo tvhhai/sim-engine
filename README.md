@@ -97,6 +97,8 @@ Các bước khi đổi máy, hiệu chuẩn lại hoặc thấy mô hình lệc
    ![Lịch sử bảng quy đổi: độ lệch, RMS và sai số lớn nhất qua từng lần chỉnh](docs/image/studio/real-arm-history.png)
 
 
+Thẻ **Model AI** trên màn này chạy checkpoint ACT đã tải về (`D:/vla/checkpoints/`) trên follower, có nút dừng êm và dừng ngay. Chưa thử trên tay thật.
+
 ## Công cụ
 
 ```bash

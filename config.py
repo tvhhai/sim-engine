@@ -223,4 +223,5 @@ REAL_ARM_ID = os.environ.get("SIM_REAL_ARM_ID", "my_follower")   # id hiệu chu
 REAL_BRIDGE_URL = os.environ.get("SIM_REAL_BRIDGE", "http://127.0.0.1:8781")   # cầu nối learning/real_bridge.py
 # Python của venv có LeRobot, dùng khi nút "Bật cầu nối" trên Studio tự mở cầu nối (venv của Studio không có lerobot / pyserial)
 REAL_BRIDGE_PYTHON = os.environ.get("SIM_REAL_PYTHON", "D:/vla/venv-lerobot/Scripts/python.exe")
+REAL_CHECKPOINT_DIR = os.environ.get("SIM_CHECKPOINTS", "D:/vla/checkpoints")   # checkpoint ACT đã tải về, chạy từ màn Tay thật
 REAL_CAMERA_PORT = 8782   # learning/camera_server.py (ảnh camera cho màn Tay thật)

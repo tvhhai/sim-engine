@@ -27,6 +27,7 @@ import { SceneView } from "../components/LazySceneView";
 import { CameraViews } from "../components/CameraViews";
 import { ArmConfig } from "../components/ArmConfig";
 import { JogControls } from "../components/JogControls";
+import { ModelRun } from "../components/ModelRun";
 import { useStudio } from "../studio/StudioContext";
 import { CONTROL_HZ, REAL_JOINTS, TUNING_FIELDS, diffPorts, fitMapping, followerPorts, statusOf, suggestSteps, summarizeProbe, statusText, telemetryLevel, throttle } from "../studio/realArm";
 import type { Anchor, Mapping, Measurement, ProbePort, RealJoints, RealState, SeedPlan, SeedSteps, SerialPort, Touch, TouchFit, TouchHistoryRow, TouchPose } from "../studio/realArm";
@@ -129,7 +130,7 @@ export default function RealArmScreen() {
 
   // Tự quét vai mỗi khi danh sách cổng bo servo đổi (lúc mở màn, cắm / rút USB): chọn follower theo điện áp, không theo thứ tự cắm
   const servoKey = (ports ?? []).filter((p) => p.likely).map((p) => p.device).join(",");
-  const canProbe = state?.mode === "real" && !state.connected;
+  const canProbe = state?.mode === "real" && !state.connected && !state.rollout_running;
   useEffect(() => {
     if (canProbe && servoKey) void detect();
   }, [servoKey, canProbe, detect]);
@@ -166,10 +167,13 @@ export default function RealArmScreen() {
   );
   useEffect(() => () => sendTarget.cancel(), [sendTarget]);
 
+  const modelRunning = !!state?.rollout_running;
   const estop = useCallback(() => {
     sendTarget.cancel();
     pending.current = {};
-    void command("estop");
+    // Model đang chạy thì cầu nối không giữ tay: dừng khẩn = giết tiến trình model, tay đứng yên tại chỗ
+    if (stateRef.current?.rollout_running) void api("/studio/real/rollout/kill", {}).catch((e: Error) => setMessage(e.message));
+    else void command("estop");
   }, [command, sendTarget]);
 
   // Phím Esc = dừng khẩn ở bất kỳ đâu trên màn này
@@ -208,10 +212,10 @@ export default function RealArmScreen() {
       className="real-estop"
       leftSection={<ShieldAlert size={20} />}
       onClick={estop}
-      disabled={state?.bridge === false || busy === "probe" || (!fake && !picked)}
+      disabled={!modelRunning && (state?.bridge === false || busy === "probe" || (!fake && !picked))}
       aria-keyshortcuts="Escape"
     >
-      Dừng khẩn <Kbd ml="xs">Esc</Kbd>
+      {modelRunning ? "Dừng ngay model" : "Dừng khẩn"} <Kbd ml="xs">Esc</Kbd>
     </Button>
   );
   // Một khung nhìn, không cuộn trang: cột trái điều khiển, giữa 3D, phải bảng góc khớp. Cột nào dài thì tự cuộn bên trong.
@@ -326,7 +330,7 @@ export default function RealArmScreen() {
                   style={{ flex: "0 0 auto" }}
                   leftSection={<ScanSearch size={14} />}
                   loading={busy === "probe"}
-                  disabled={!!state?.connected || fake || state?.bridge === false}
+                  disabled={!!state?.connected || fake || state?.bridge === false || modelRunning}
                   onClick={() => void detect()}
                   title="Đọc điện áp từng cổng (chỉ đọc) để chọn đúng cổng follower"
                 >
@@ -347,7 +351,7 @@ export default function RealArmScreen() {
                     size="xs"
                     leftSection={<Plug size={14} />}
                     loading={busy === "connect"}
-                    disabled={state?.bridge === false}
+                    disabled={state?.bridge === false || modelRunning}
                     color={fake ? "grape" : undefined}
                     onClick={() => command("connect", { port: fake ? "FAKE" : conn.port, id: conn.id })}
                   >
@@ -482,7 +486,7 @@ export default function RealArmScreen() {
             </div>
           )}
         </Panel>
-        <CameraViews />
+        <CameraViews suspended={modelRunning && !fake} />
         </div>
 
         <Panel title="Số liệu" className="real-table-panel">
@@ -494,6 +498,7 @@ export default function RealArmScreen() {
               <Tabs.Tab value="play">Kịch bản</Tabs.Tab>
               <Tabs.Tab value="steps">Đối chiếu</Tabs.Tab>
               <Tabs.Tab value="touch">Chạm bàn</Tabs.Tab>
+              <Tabs.Tab value="model">Model AI</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="angles">
           <Table striped fz="sm" className="real-joint-table">
@@ -545,6 +550,9 @@ export default function RealArmScreen() {
             </Tabs.Panel>
             <Tabs.Panel value="touch">
               <TouchPanel state={state} busy={busy} command={command} />
+            </Tabs.Panel>
+            <Tabs.Panel value="model">
+              <ModelRun state={state} port={picked} id={conn.id} />
             </Tabs.Panel>
           </Tabs>
         </Panel>

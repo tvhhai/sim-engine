@@ -76,7 +76,23 @@ export type SeedPlan = {
   have_limits: boolean;
   joints: Record<string, { min: number; max: number; limit: [number, number] | null; clipped: number }>;
 };
+/** GET /studio/real/rollout: model ACT đang chạy trên tay (studio/rollout.py). */
+export type RolloutStatus = {
+  running: boolean;
+  stopping: boolean;
+  killed: boolean;
+  exit_code: number | null;
+  name: string;
+  fake: boolean;
+  elapsed: number;
+  duration: number;
+  log: string[];
+  checkpoints: string[];
+  checkpoint_dir: string;
+};
+
 export type RealState = {
+  rollout_running?: boolean; // model đang giữ cổng tay
   notice?: string; // lý do cầu nối vừa tự ngắt (USB đứt...)
   busy?: boolean; // cầu nối đang chờ động cơ, trả trạng thái cũ
   play_report?: (Measurement & { error?: string }) | null;

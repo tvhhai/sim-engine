@@ -567,6 +567,20 @@ Giới hạn đã biết:
 - Tư thế nghỉ sim đặt khuỷu 85,1° (`config.HOME_QPOS_RAD`), vì cầu nối chặn khuỷu thật ở 94,2°; đặt cao hơn thì nút Vị trí nghỉ bị kẹp và lệch 3-4° so với sim.
 - Xoay cổ tay chỉ canh bằng mắt (kẹp thẳng ở tư thế nghỉ, 2026-12-27). Khớp này quay cả vòng nên không có chặn cơ khí để kiểm, và chạm bàn không phát hiện được nó lệch. Chưa có mốc đo cho xoay đế, đầu khép của kẹp và sai số theo phương ngang.
 
+## 7d. Chạy model ACT trên tay thật (thẻ "Model AI")
+
+1. Tải thư mục `checkpoints/<step>/pretrained_model` từ Drive (`MyDrive/vla/real_red_trim_act/`) vào `D:\vla\checkpoints\<tên>\` (đổi nơi để:
+   biến `SIM_CHECKPOINTS`). Studio chỉ liệt kê checkpoint ACT có `config.json` và `model.safetensors`.
+2. Màn Tay thật: chọn cổng follower, bật camera và chọn đúng cổ tay / góc rộng (model nhận ảnh theo hai lựa chọn này).
+3. Đặt hộp, camera như lúc ghi demo; đưa tay về tư thế nghỉ; để sẵn tay ở công tắc nguồn.
+4. Thẻ **Model AI**: chọn checkpoint, thời lượng (5-120 giây), tích xác nhận, bấm **Chạy model**. Studio tự ngắt kết nối (chỉ khi tay ở
+   tư thế nghỉ / Home hoặc đã tắt lực) và nhả camera, rồi chạy `lerobot-rollout` qua `learning/lerobot_cli.py`.
+5. Dừng: **Dừng, về chỗ cũ** = tay quay lại tư thế lúc bắt đầu rồi tắt lực. **Dừng ngay** (hoặc `Esc`) = giết tiến trình, tay đứng yên và
+   VẪN giữ lực; bấm Kết nối lại để đưa về nghỉ. Hết thời lượng thì tự làm như "về chỗ cũ". Nhật ký: `results/studio/rollout.log`.
+
+Chế độ giả lập (cầu nối `--fake`) chỉ chạy tiến trình giả, không nạp model. Chưa thử trên tay thật (2026-12-28): đã kiểm lệnh thật tới bước
+mở cổng bằng một model chưa train và cổng không tồn tại.
+
 ## 8. Thứ tự làm: lệnh từ đầu đến cuối
 
 Lệnh chạy ở thư mục `VLA` (cha của `sim-engine`) trừ khi ghi khác. Hai môi trường: **venv LeRobot** `D:\vla\venv-lerobot` (động cơ, teleop, dataset, cầu nối) và **venv Studio** `C:\Users\Admin\.venvs\sim-engine` (Studio, công cụ cấu hình). Tay phải chạy **một chương trình một lúc** vì chung cổng COM: đóng teleop / `check_real_arms` trước khi mở cầu nối.

@@ -15,6 +15,7 @@ export const soTay: ReportDef = {
     {"id": "record", "label": "7. Ghi dataset"},
     {"id": "studio", "label": "7b. Studio: màn Tay thật"},
     {"id": "cham-ban", "label": "7c. Khớp sim với tay thật"},
+    {"id": "chay-model", "label": "7d. Chạy model ACT"},
     {"id": "thu-tu", "label": "8. Thứ tự lệnh đầu-cuối"},
     {"id": "nhat-ky", "label": "9. Nhật ký đo"},
   ],
@@ -3795,6 +3796,29 @@ config.HOME_QPOS_RAD
 Xoay cổ tay chỉ canh bằng mắt (kẹp thẳng ở tư thế nghỉ, 2026-12-27). Khớp này quay cả vòng nên không có chặn cơ khí để kiểm, và chạm bàn không phát hiện được nó lệch. Chưa có mốc đo cho xoay đế, đầu khép của kẹp và sai số theo phương ngang.
 </li>
 </ul>
+<h2 id="chay-model">
+7d. Chạy model ACT trên tay thật (thẻ "Model AI")
+</h2>
+<ol>
+<li>
+Tải thư mục <code>checkpoints/&lt;step&gt;/pretrained_model</code> từ Drive (<code>MyDrive/vla/real_red_trim_act/</code>) vào <code>{"D:\\vla\\checkpoints\\<tên>\\"}</code> (đổi nơi để: biến <code>SIM_CHECKPOINTS</code>). Studio chỉ liệt kê checkpoint ACT có <code>config.json</code> và <code>model.safetensors</code>.
+</li>
+<li>
+Màn Tay thật: chọn cổng follower, bật camera và chọn đúng cổ tay / góc rộng (model nhận ảnh theo hai lựa chọn này).
+</li>
+<li>
+Đặt hộp, camera như lúc ghi demo; đưa tay về tư thế nghỉ; để sẵn tay ở công tắc nguồn.
+</li>
+<li>
+Thẻ <b>Model AI</b>: chọn checkpoint, thời lượng (5-120 giây), tích xác nhận, bấm <b>Chạy model</b>. Studio tự ngắt kết nối (chỉ khi tay ở tư thế nghỉ / Home hoặc đã tắt lực) và nhả camera, rồi chạy <code>lerobot-rollout</code> qua <code>learning/lerobot_cli.py</code>.
+</li>
+<li>
+<b>Dừng, về chỗ cũ</b>: tay quay lại tư thế lúc bắt đầu rồi tắt lực. <b>Dừng ngay</b> (hoặc <code>Esc</code>): giết tiến trình, tay đứng yên và vẫn giữ lực; bấm Kết nối lại để đưa về nghỉ. Hết thời lượng thì tự làm như "về chỗ cũ". Nhật ký: <code>results/studio/rollout.log</code>.
+</li>
+</ol>
+<p>
+Chế độ giả lập chỉ chạy tiến trình giả, không nạp model. Chưa thử trên tay thật (2026-12-28): đã kiểm lệnh thật tới bước mở cổng bằng một model chưa train và cổng không tồn tại.
+</p>
 <h2 id="thu-tu">
 8. Thứ tự làm: lệnh từ đầu đến cuối
 </h2>
