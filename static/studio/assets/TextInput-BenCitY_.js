@@ -1,0 +1,1 @@
+import{f as r,u as p,j as u}from"./index-DE5_gHlv.js";import{I as t}from"./Select-DCiWdQwQ.js";var a={};function f(){return typeof process<"u"&&a?"production":"development"}const e=r((n,s)=>{const o=p("TextInput",null,n);return u.jsx(t,{component:"input",ref:s,...o,__staticSelector:"TextInput"})});e.classes=t.classes;e.displayName="@mantine/core/TextInput";export{e as T,f as g};
